@@ -29,3 +29,5 @@ Thumbs.db
 cache-official/
 cache-local/
 cache/
+# 线框图 HTML 为生成物
+docs/ui/*.html
