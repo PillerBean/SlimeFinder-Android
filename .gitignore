@@ -25,3 +25,7 @@ _env_probe/downloads/
 # 系统
 Thumbs.db
 .DS_Store
+# 桌面工具误写目录
+cache-official/
+cache-local/
+cache/
