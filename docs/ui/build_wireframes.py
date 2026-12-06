@@ -108,6 +108,8 @@ body { width: 360px; height: 640px; overflow: hidden;
 .legend { display: flex; gap: 10px; font-size: 9px; color: #33463A; align-items: center; flex-wrap: wrap; }
 .legend i { display: inline-block; width: 8px; height: 8px; margin-right: 3px; border: 1px solid rgba(0,0,0,0.12); }
 .toolbar { display: flex; gap: 6px; }
+/* 用户要求：不允许任何圆角，统一直角 */
+* { border-radius: 0 !important; }
 """
 
 STATUS = ("<div class=\"status\"><div>9:41</div>"
@@ -163,8 +165,8 @@ S2 = """
   <div class="card"><div class="card-title">世界种子 <span class="hint">64 位整数</span></div>
     <div class="row" style="margin-top:0"><div class="input"><span class="ph">输入基岩版世界种子</span></div><div class="btn">随机</div></div></div>
   <div class="card"><div class="row" style="margin-top:0"><div class="label">游戏版本</div>
-      <div class="input">1.21.60（最新）<span style="margin-left:auto;">▾</span></div></div>
-    <div class="helper">群系精度覆盖 1.18–1.21.60；更老版本结果不保证。</div></div>
+      <div class="input">26.60（最新）<span style="margin-left:auto;">▾</span></div></div>
+    <div class="helper">支持全部基岩版本选择（1.0 – 26.60）；越老的版本群系精度以 cubiomes-bedrock 数据为准。</div></div>
   <div class="seg"><div class="item on">图案搜索</div><div class="item">单人农场</div></div>
   <div class="card"><div class="card-title">目标图案 <span class="hint">三色格</span></div>
     <div class="row" style="margin-top:0">
@@ -193,14 +195,14 @@ S3 = """
   <div class="card"><div class="card-title">世界种子 <span class="hint">64 位整数</span></div>
     <div class="row" style="margin-top:0"><div class="input mono">123456789</div><div class="btn">随机</div></div></div>
   <div class="card"><div class="row" style="margin-top:0"><div class="label">游戏版本</div>
-      <div class="input">1.21.60（最新）<span style="margin-left:auto;">▾</span></div></div></div>
+      <div class="input">26.60（最新）<span style="margin-left:auto;">▾</span></div></div>
+    <div class="helper">支持全部基岩版本（1.0 – 26.60），点按打开版本列表。</div></div>
   <div class="seg"><div class="item">图案搜索</div><div class="item on">单人农场</div></div>
-  <div class="card"><div class="card-title">AFK 环形参数 <span class="hint">按模拟距离规划</span></div>
-    <div class="row" style="margin-top:0"><div class="label">内半径</div><div class="input small mono">64</div><span class="input-unit">区块</span></div>
-    <div class="row"><div class="label">外半径</div><div class="input small mono">128</div><span class="input-unit">区块</span></div>
-    <div class="row"><div class="label">目标数量</div><div class="input small mono">10</div><span class="input-unit">个候选</span></div>
-    <div class="row"><div class="label">最小覆盖</div><div class="input small mono">18%</div><span class="input-unit">窗口内史莱姆占比</span></div>
-    <div class="helper">外半径建议 = 模拟距离 × 16 区块；覆盖权重使用真实基岩版群系。</div></div>
+  <div class="card"><div class="card-title">模拟距离 <span class="hint">唯一可调整参数</span></div>
+    <div class="chips"><div class="chip">4</div><div class="chip">6</div><div class="chip on">8</div><div class="chip">10</div><div class="chip">12</div></div>
+    <div class="helper">单位：区块。外半径 = 模拟距离 × 16 方块（当前 128 方块），内半径固定 24 方块。</div>
+    <div class="row" style="margin-top:8px"><div class="label">输出示例</div><div class="input mono">1234, ~+5, -567</div></div>
+    <div class="helper">挂机点格式：X、Z 为方块坐标，Y 写作 ~+5（相对所选平台层 +5 格）。平台层可在 y≤39 的任意层选择，按群系权重排序。</div></div>
   <div class="card"><div class="card-title">搜索范围</div>
     <div class="chips"><div class="chip">256</div><div class="chip on">1024</div><div class="chip">2048</div><div class="chip">自定义</div></div></div>
 </div>
@@ -264,22 +266,20 @@ S5 = """
 # ---------- 6. 结果列表 ----------
 items = "".join(f"""
 <div class="item"><div class="idx">{i}</div>
-  <div class="main"><div class="l1">窗口 ({12+i*7}, {8+i*3}) ~ ({14+i*7}, {10+i*3})</div>
-    <div class="l2">距中心 12.3 区块 · 覆盖 6/8 格 · 中心 ({13+i*7}, {9+i*3})</div></div>
+  <div class="main"><div class="l1">权重 98.6 · 覆盖 72% · 候选 ({13+i*7}, {9+i*3})</div>
+    <div class="l2">挂机点 {200+i*112}, ~+5, {-50-i*37} · 平台 y≤39 任意层 · 距中心 12.3 方块</div></div>
   <div class="go">地图</div></div>""" for i in range(1, 7))
 S6 = f"""
-<div class="appbar"><div><span class="title">搜索结果</span><span class="sub">图案搜索</span></div>
-  <div class="actions"><div class="btn" style="height:28px">导出</div></div></div>
+<div class="appbar"><div><span class="title">搜索结果</span><span class="sub">单人农场</span></div>
+  <div class="actions"></div></div>
 <div class="content scroll">
   <div class="card" style="padding:8px 12px;"><div style="display:flex;align-items:center;justify-content:space-between;">
-    <div style="font-size:11px;">共 <b>25</b> 个 · 最近 12.3 区块</div>
-    <div class="chips"><div class="chip on" style="height:24px">按距离</div><div class="chip" style="height:24px">按覆盖</div></div></div>
-    <div class="helper">坐标为区块坐标；点击行可在地图上定位。</div></div>
+    <div style="font-size:11px;">共 <b>10</b> 个候选 · 按权重排序</div>
+    <div class="chips"><div class="chip on" style="height:24px">按权重</div><div class="chip" style="height:24px">按距离</div></div></div>
+    <div class="helper">权重 = 覆盖范围内史莱姆区块的群系生成权重之和（河流等群系为 0）；仅查看，不支持导出。</div></div>
   <div class="list">{items}</div>
 </div>
-<div class="footer"><div class="row" style="gap:8px;margin-top:0">
-  <div class="btn" style="flex:1 1 0;height:44px">复制全部</div>
-  <div class="btn primary" style="flex:1 1 0">在地图上查看</div></div></div>
+<div class="footer"><div class="btn primary">在地图上查看</div></div>
 """
 
 # ---------- 7. 地图预览 ----------
@@ -315,21 +315,24 @@ S7 = f"""
   </div>
   <div class="floatcard" style="top:8px;">
     <div class="row" style="margin-top:0;">
-      <div class="chips"><div class="chip on" style="height:24px">群系</div><div class="chip on" style="height:24px">史莱姆</div><div class="chip on" style="height:24px">农场</div></div>
+      <div class="legend">
+        <span><i style="background:#8FB27A"></i>群系</span>
+        <span><i style="background:rgba(52,122,70,0.55)"></i>史莱姆</span>
+      </div>
       <div class="toolbar" style="margin-left:auto;"><div class="iconbtn" style="width:26px;height:26px">+</div>
         <div class="iconbtn" style="width:26px;height:26px">−</div><div class="iconbtn" style="width:26px;height:26px">⌂</div></div></div>
   </div>
   <div class="floatcard" style="bottom:8px;">
     <div style="display:flex;align-items:center;gap:8px;">
-      <div style="width:24px;height:24px;border-radius:50%;background:#1F4A32;color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex:0 0 24px;">1</div>
-      <div style="flex:1 1 auto;"><div style="font-size:11.5px;font-weight:700;">农场候选 #1 · 距离 12.3 区块</div>
-        <div style="font-size:9.5px;color:#5F6F64;">中心区块 (13, 9) · 覆盖 78% · 最佳高度 56</div></div>
-      <div class="btn" style="height:28px">复制</div></div>
+      <div style="width:24px;height:24px;background:#1F4A32;color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex:0 0 24px;">1</div>
+      <div style="flex:1 1 auto;"><div style="font-size:11.5px;font-weight:700;">农场候选 #1 · 权重 98.6 · 覆盖 72%</div>
+        <div style="font-size:9.5px;color:#5F6F64;">挂机点 1234, ~+5, -567 · 平台 y≤39 任意层 · 中心区块 (13, 9)</div></div>
+      </div>
     <div class="legend" style="margin-top:8px;">
       <span><i style="background:#8FB27A"></i>群系</span>
       <span><i style="background:rgba(52,122,70,0.55)"></i>史莱姆区块</span>
-      <span><i style="background:#1F4A32;border-radius:50%"></i>农场候选</span>
-      <span><i style="border:1px dashed #1F4A32;border-radius:50%;background:none;"></i>AFK 范围</span></div>
+      <span><i style="background:#1F4A32"></i>农场候选</span>
+      <span><i style="border:1px dashed #1F4A32;background:none;"></i>AFK 范围</span></div>
   </div>
 </div>
 """
@@ -343,20 +346,15 @@ S8 = """
     <div class="row" style="margin-top:8px;"><div class="btn" style="flex:1 1 0">重新校验</div>
       <div class="btn ghost" style="flex:1 1 0">查看补算数据</div></div>
     <div class="helper">缓存留在 APK 内，动态解压读取；补算瓦片存于应用内部存储。</div></div>
-  <div class="card"><div class="card-title">显示</div>
-    <div class="row" style="margin-top:0"><div class="label">主题</div>
-      <div class="seg" style="flex:1 1 auto;height:30px;"><div class="item">跟随系统</div><div class="item on">浅色</div><div class="item">深色</div></div></div>
-    <div class="row"><div class="label">地图质量</div><div class="switch"></div><span class="input-unit">高画质</span></div>
-    <div class="row"><div class="label">瓦片缓存</div><div class="input small">64</div><span class="input-unit">片（2 MB）</span></div></div>
   <div class="card"><div class="card-title">关于</div>
     <div class="row" style="margin-top:0"><div class="label" style="width:70px;flex-basis:70px">版本</div><div style="font-size:11px;">0.1.0-alpha1</div></div>
     <div class="row"><div class="label" style="width:70px;flex-basis:70px">来源</div><div style="font-size:11px;">SlimeFinder (PillerBean)</div></div>
     <div class="row"><div class="label" style="width:70px;flex-basis:70px">许可证</div><div style="font-size:11px;">PolyForm Noncommercial 1.0.0</div></div>
-    <div class="row"><div class="label" style="width:70px;flex-basis:70px">仓库</div><div style="font-size:11px;color:#2F6B45;">github.com/PillerBean/SlimeFinder-Android</div></div></div>
+    <div class="row"><div class="label" style="width:70px;flex-basis:70px">仓库</div><div style="font-size:11px;color:#2F6B45;">github.com/PillerBean/SlimeFinder-Android</div></div>
+    <div class="row"><div class="label" style="width:70px;flex-basis:70px">版本支持</div><div style="font-size:11px;">基岩版 1.0 – 26.60</div></div></div>
   <div class="card"><div class="card-title">维护</div>
-    <div class="row" style="margin-top:0"><div class="btn" style="flex:1 1 0">导出诊断日志</div>
-      <div class="btn" style="flex:1 1 0">清除补算数据</div></div></div>
-  <div style="font-size:9px;color:#8A9A8F;text-align:center;padding:6px 0 10px;">源码公开 · 非商业使用 · 群系数据 cubiomes-bedrock (MIT)</div>
+    <div class="row" style="margin-top:0"><div class="btn" style="flex:1 1 0">清除补算数据</div></div></div>
+  <div style="font-size:9px;color:#8A9A8F;text-align:center;padding:6px 0 10px;">源码公开 · 非商业使用 · 无导出功能 · 群系数据 cubiomes-bedrock (MIT)</div>
 </div>
 """
 
