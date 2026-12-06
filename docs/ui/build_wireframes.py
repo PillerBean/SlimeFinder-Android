@@ -108,8 +108,9 @@ body { width: 360px; height: 640px; overflow: hidden;
 .legend { display: flex; gap: 10px; font-size: 9px; color: #33463A; align-items: center; flex-wrap: wrap; }
 .legend i { display: inline-block; width: 8px; height: 8px; margin-right: 3px; border: 1px solid rgba(0,0,0,0.12); }
 .toolbar { display: flex; gap: 6px; }
-/* 用户要求：不允许任何圆角，统一直角 */
+/* 用户要求：UI 不允许任何圆角，统一直角；地图 AFK 范围为数据几何，保留圆形 */
 * { border-radius: 0 !important; }
+.ring { border-radius: 50% !important; }
 """
 
 STATUS = ("<div class=\"status\"><div>9:41</div>"
@@ -290,7 +291,7 @@ slimes = "".join(
                  (166, 220), (202, 238), (58, 256), (94, 274), (130, 292),
                  (238, 310), (274, 328), (166, 346), (202, 364), (58, 382)])
 S7 = f"""
-<div class="appbar"><div><span class="title">地图</span><span class="sub">种子 123456789 · 1.21.60</span></div>
+<div class="appbar"><div><span class="title">地图</span><span class="sub">种子 123456789 · 26.60</span></div>
   <div class="actions"><div class="iconbtn">?</div></div></div>
 <div class="map">
   <div class="mapcanvas">
