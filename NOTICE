@@ -1,0 +1,22 @@
+SlimeFinder-Android（史莱姆区块查找器 · 基岩版安卓版）
+Copyright (C) 2026 PillerBean (Guodong)
+Source: https://github.com/PillerBean/SlimeFinder-Android
+
+本仓库是 SlimeFinder（https://github.com/PillerBean/SlimeFinder，PolyForm Noncommercial 1.0.0）
+的安卓衍生版本。任何复制、再分发或修改版必须保留上述版权声明、
+LICENSE 中的 Required Notice，并注明来源。
+
+Attribution / required notice
+-----------------------------
+Any copy, redistribution or derivative work must keep the copyright notice above,
+the "Required Notice" line in LICENSE, and must clearly identify the origin:
+SlimeFinder — https://github.com/PillerBean/SlimeFinder
+
+非商业使用（PolyForm Noncommercial 1.0.0）。商业使用需作者另行书面授权。
+
+Third-party components
+----------------------
+- cubiomes (https://github.com/Cubitect/cubiomes, MIT): 原始项目。
+- cubiomes-bedrock (https://github.com/FragrantResult186/cubiomes-bedrock, MIT):
+  安卓版群系算法使用其最小编译子集；见 _env_probe/native-smoke 与后续 app/src/main/cpp。
+- MineCraft 相关算法为实现互操作性所必需的游戏机制还原，不包含游戏素材。

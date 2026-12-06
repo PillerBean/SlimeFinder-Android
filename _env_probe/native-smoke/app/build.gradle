@@ -1,0 +1,31 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.example.nativesmoke'
+    compileSdk 37
+    buildToolsVersion "36.0.0"
+
+    defaultConfig {
+        applicationId 'com.example.nativesmoke'
+        minSdk 21
+        targetSdk 36
+        versionCode 1
+        versionName '1.0'
+
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
+        }
+    }
+
+    // 说明：本机 CMake 配置阶段会崩溃（CMake 3.22/3.31/4.1 均复现，疑似安全软件干扰），
+    // 且中文工程路径会让 ndk-build 的 APP_BUILD_SCRIPT 解析失败。
+    // 因此本冒烟工程改为「ASCII 暂存目录用 ndk-build 预编译 .so → 放入 jniLibs → AGP 打包」，
+    // 正式工程会用 Gradle 任务把该流程自动化（见 docs/开发环境决策.md）。
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
