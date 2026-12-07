@@ -129,9 +129,92 @@ fun Context.editText(hint: String, value: String = "", numeric: Boolean = false)
     e.isSingleLine = true
     if (numeric) {
         e.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
+        // PC 上没有软键盘/硬件键盘输入不可靠：点击弹出应用内数字键盘（鼠标可点）
+        e.isFocusable = false
+        e.isFocusableInTouchMode = false
+        e.isClickable = true
+        e.setOnClickListener {
+            numericPad(e.hint?.toString() ?: "输入数字", e.text.toString()) { v ->
+                e.setText(v)
+            }
+        }
     }
     e.layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f)
     return e
+}
+
+/** 应用内数字键盘（直角、鼠标可点），用于 PC 模拟器/无输入法环境。 */
+fun Context.numericPad(title: String, initial: String, onResult: (String) -> Unit) {
+    val root = LinearLayout(this)
+    root.orientation = LinearLayout.VERTICAL
+    root.background = rect(C.CARD)
+    root.setPadding(dp(14), dp(12), dp(14), dp(12))
+
+    root.addView(tv(title, 12f, C.INK2))
+    val value = tv(if (initial.isEmpty()) "0" else initial, 20f, C.INK, bold = true, mono = true)
+    value.gravity = Gravity.END
+    value.setPadding(0, dp(6), 0, dp(8))
+    root.addView(value)
+    var cur = initial
+    fun refresh() { value.text = if (cur.isEmpty()) "0" else cur }
+
+    val grid = LinearLayout(this)
+    grid.orientation = LinearLayout.VERTICAL
+    val rows = listOf(
+        listOf("7", "8", "9"),
+        listOf("4", "5", "6"),
+        listOf("1", "2", "3"),
+        listOf("-", "0", "⌫")
+    )
+    rows.forEach { keys ->
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        keys.forEach { label ->
+            val b = tv(label, 17f, C.INK, bold = label != "⌫", mono = label != "⌫")
+            b.gravity = Gravity.CENTER
+            b.background = rect(C.WHITE, C.LINE)
+            b.isClickable = true
+            b.layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+                setMargins(dp(2), dp(2), dp(2), dp(2))
+            }
+            b.setOnClickListener {
+                when (label) {
+                    "⌫" -> cur = if (cur.isEmpty()) "" else cur.dropLast(1)
+                    "-" -> cur = if (cur.startsWith("-")) cur.substring(1)
+                    else if (cur.isEmpty()) "-" else "-$cur"
+                    else -> if (cur.length < 19) cur += label
+                }
+                refresh()
+            }
+            row.addView(b)
+        }
+        grid.addView(row)
+    }
+    root.addView(grid)
+
+    val actions = LinearLayout(this)
+    actions.orientation = LinearLayout.HORIZONTAL
+    fun addAction(text: String, primary: Boolean, onClick: () -> Unit) {
+        val b = tv(text, 13f, if (primary) C.WHITE else C.GREEN, bold = primary)
+        b.gravity = Gravity.CENTER
+        b.background = if (primary) rect(C.GREEN) else rect(C.WHITE, C.LINE)
+        b.isClickable = true
+        b.layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+            setMargins(dp(2), dp(8), dp(2), 0)
+        }
+        b.setOnClickListener { onClick() }
+        actions.addView(b)
+    }
+    val dialog = android.app.AlertDialog.Builder(this).setView(root).create()
+    addAction("清空", false) { cur = ""; refresh() }
+    addAction("取消", false) { dialog.dismiss() }
+    addAction("确定", true) { onResult(cur); dialog.dismiss() }
+    root.addView(actions)
+
+    dialog.window?.setBackgroundDrawable(rect(C.CARD))
+    dialog.show()
+    val w = (resources.displayMetrics.widthPixels * 0.86f).toInt()
+    dialog.window?.setLayout(w, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
 }
 
 fun Context.label(text: String, widthDp: Int = 62): TextView {

@@ -44,7 +44,8 @@ powershell -ExecutionPolicy Bypass -File scripts\run_on_emulator.ps1
 ```
 
 - 仅构建 App（pack/JNI 已就绪）：`scripts\build_debug.ps1`；APK：`app/build/outputs/apk/debug/app-debug.apk`；
-- 环境：JDK 21 + Gradle 9.6.0（或 `gradlew.bat`）+ Android SDK 37 / NDK r28c / AVD api36。
+- 环境：JDK 21 + Gradle 9.6.0（或 `gradlew.bat`）+ Android SDK 37 / NDK r28c / AVD api36；
+- **PC 输入**：所有数字输入框（种子/目标数量/范围/图案行列）点按弹出应用内数字键盘，无需模拟器输入法。
 
 ## 文档
 

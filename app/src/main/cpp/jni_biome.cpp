@@ -151,13 +151,19 @@ Java_com_pillerbean_slimefinder_Native_biomeArea(JNIEnv *env, jobject, jint scal
     WorldState &w = world();
     std::lock_guard<std::mutex> lock(w.mutex);
     if (!w.valid || sx <= 0 || sz <= 0 || sx > 4096 || sz > 4096) return nullptr;
+    // 注意：cubiomes 的 Range.x/z 是「缩放后坐标」，不是方块坐标。
+    // 桌面 BiomeMap::genAreaAtY 同样用 cellCoord(blockX, scale) = floorDiv(blockX, scale)。
+    const int s = (scale == 1 || scale == 4 || scale == 16 || scale == 64) ? scale : 4;
+    auto cellCoord = [](int v, int sc) {
+        return v >= 0 ? v / sc : -(((-v) + sc - 1) / sc);
+    };
     Range r = {};
-    r.scale = static_cast<int>(scale);
-    r.x = static_cast<int>(x);
-    r.z = static_cast<int>(z);
+    r.scale = s;
+    r.x = cellCoord(static_cast<int>(x), s);
+    r.z = cellCoord(static_cast<int>(z), s);
     r.sx = static_cast<int>(sx);
     r.sz = static_cast<int>(sz);
-    r.y = (scale == 1) ? 63 : 15; // 非 1:1 比例时 y 按 1:4 解释（15 ≈ 地表附近）
+    r.y = (s == 1) ? 63 : 15; // 非 1:1 比例时 y 按 1:4 解释（15 ≈ 地表附近）
     r.sy = 1;
     int *cache = allocCache(&w.g, r);
     if (!cache) return nullptr;
