@@ -27,7 +27,17 @@ class SettingsScreen(
         cacheTitle.addView(sp, LinearLayout.LayoutParams(0, 1, 1f))
         cacheTitle.addView(context.badge("已就绪", C.GREEN, C.GREEN_SOFT))
         cache.addView(cacheTitle)
-        cache.addView(context.tv("范围 ±65,536 区块 · pack 版本 v1 · 校验通过（P1 模拟）", 10.5f, C.INK2))
+        val world = RealData.world
+        cache.addView(context.tv(
+            if (world != null)
+                "范围 ±16,384 区块（开发缓存）· 瓦片 512×512 · zlib · 已加载"
+            else
+                "内置缓存加载失败：将回退模拟数据（P2 开发期）",
+            10.5f, C.INK2))
+        cache.addView(context.tv(
+            "JNI: cubiomes-bedrock " + (if (Native.available) "已加载" else "不可用") +
+                (if (Native.available) " · " + Native.buildInfo() else ""),
+            10.5f, C.INK2).apply { setPadding(0, context.dp(3), 0, 0) })
         val cacheRow = context.row()
         cacheRow.setPadding(0, context.dp(8), 0, 0)
         val recheck = context.outlineButton("重新校验") { host.toast("P1：缓存校验为模拟状态") }
@@ -43,7 +53,7 @@ class SettingsScreen(
         // 关于
         val about = context.card()
         about.addView(context.tv("关于", 13f, C.INK, bold = true))
-        about.addView(infoRow("版本", "0.1.0-alpha1（P1 模拟数据）"))
+        about.addView(infoRow("版本", "0.2.0-alpha1（P2 真实数据）"))
         about.addView(infoRow("来源", "SlimeFinder (PillerBean)"))
         about.addView(infoRow("许可证", "PolyForm Noncommercial 1.0.0"))
         about.addView(infoRow("版本支持", "15 个正式版版本号（1.0–26.66）"))

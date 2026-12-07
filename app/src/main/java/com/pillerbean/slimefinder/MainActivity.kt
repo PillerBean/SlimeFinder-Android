@@ -28,6 +28,7 @@ class MainActivity : Activity(), Host {
     private var currentTab = 0
     private var toastView: View? = null
     private val toastHandler = Handler(Looper.getMainLooper())
+    private var backCallback: Any? = null
 
     companion object {
         const val SCREEN_SEARCH = 0
@@ -83,6 +84,7 @@ class MainActivity : Activity(), Host {
         }
 
         setContentView(root)
+        RealData.world = SlimeWorld.open(applicationContext)
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
             window.insetsController?.setSystemBarsAppearance(
@@ -90,7 +92,29 @@ class MainActivity : Activity(), Host {
                 android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                     or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
         }
+        if (Build.VERSION.SDK_INT >= 33) {
+            try {
+                val cb = android.window.OnBackInvokedCallback { handleBack() }
+                onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
+                backCallback = cb
+            } catch (ignore: Throwable) {
+            }
+        }
         showSearch()
+    }
+
+    override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            try {
+                val cb = backCallback
+                if (cb is android.window.OnBackInvokedCallback) {
+                    onBackInvokedDispatcher.unregisterOnBackInvokedCallback(cb)
+                }
+            } catch (ignore: Throwable) {
+            }
+        }
+        super.onDestroy()
     }
 
     private fun setSpacerHeight(v: View, h: Int) {
@@ -151,7 +175,12 @@ class MainActivity : Activity(), Host {
         }
     }
 
+    @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        handleBack()
+    }
+
+    private fun handleBack() {
         val p = progress
         if (p != null) {
             p.cancelFromBack()
@@ -161,7 +190,7 @@ class MainActivity : Activity(), Host {
             SCREEN_RESULTS, SCREEN_EDITOR -> showSearch()
             SCREEN_MAP, SCREEN_SETTINGS -> showSearch()
             else -> {
-                if (currentTab != 0) switchTab(0) else super.onBackPressed()
+                if (currentTab != 0) switchTab(0) else finishAfterTransition()
             }
         }
     }
@@ -170,29 +199,87 @@ class MainActivity : Activity(), Host {
 
     override fun startSearch() {
         if (progress != null) return
+        val world = RealData.world
         val overlay = ProgressOverlay(this)
+        val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
         overlay.onCancel = {
+            cancelFlag.set(true)
             overlay.dismiss {
                 removeProgressView(overlay)
                 toast("已取消搜索")
             }
         }
-        overlay.onDone = {
-            overlay.dismiss {
-                removeProgressView(overlay)
-                if (state.lastSearchWasFarm) {
-                    state.farmResults = Mock.farmResults(state)
-                    state.selectedFarm = 0
-                } else {
-                    state.patternResults = Mock.patternResults(state)
-                    state.selectedPattern = 0
-                }
-                showResults()
-            }
-        }
         progress = overlay
         root.addView(overlay, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        if (world == null) {
+            // 内置缓存不可用：回退模拟数据（便于无 pack 的开发环境）
+            overlay.onDone = {
+                overlay.dismiss {
+                    removeProgressView(overlay)
+                    mockGenerate()
+                    showResults()
+                }
+            }
+            return
+        }
+        overlay.setExternal()
+        Thread({
+            try {
+                val cancelled = { cancelFlag.get() || overlay.isCancelledFlag }
+                android.util.Log.i("SlimeFinder", "search start: farm=" + state.lastSearchWasFarm +
+                    " seed=" + state.seed + " version=" + BEDROCK_VERSIONS[state.versionIndex] +
+                    " range=" + state.farmRange + " target=" + state.farmTarget)
+                val onProgress: Progress = { p, s, f ->
+                    runOnUiThread { overlay.updateProgress(p, s, f) }
+                }
+                if (state.lastSearchWasFarm) {
+                    val list = RealSearch.farmSearch(world, state, onProgress, cancelled)
+                    android.util.Log.i("SlimeFinder", "farm results=" + list.size)
+                    runOnUiThread { finishSearch(overlay, list.isEmpty(), list) }
+                } else {
+                    val list = RealSearch.patternSearch(world, state, onProgress, cancelled)
+                    android.util.Log.i("SlimeFinder", "pattern results=" + list.size)
+                    runOnUiThread { finishSearch(overlay, list.isEmpty(), list) }
+                }
+            } catch (t: Throwable) {
+                android.util.Log.e("SlimeFinder", "search failed", t)
+                runOnUiThread {
+                    overlay.dismiss {
+                        removeProgressView(overlay)
+                        toast("搜索失败：" + (t.message ?: t.javaClass.simpleName))
+                    }
+                }
+            }
+        }, "real-search").start()
+    }
+
+    private fun finishSearch(overlay: ProgressOverlay, empty: Boolean, list: Any) {
+        if (overlay.isCancelledFlag) return
+        if (state.lastSearchWasFarm) {
+            @Suppress("UNCHECKED_CAST")
+            state.farmResults = list as List<FarmCandidate>
+            state.selectedFarm = 0
+        } else {
+            @Suppress("UNCHECKED_CAST")
+            state.patternResults = list as List<PatternWindow>
+            state.selectedPattern = 0
+        }
+        overlay.dismiss {
+            removeProgressView(overlay)
+            if (empty) toast("没有找到符合条件的结果")
+            showResults()
+        }
+    }
+
+    private fun mockGenerate() {
+        if (state.lastSearchWasFarm) {
+            state.farmResults = Mock.farmResults(state)
+            state.selectedFarm = 0
+        } else {
+            state.patternResults = Mock.patternResults(state)
+            state.selectedPattern = 0
+        }
     }
 
     private fun removeProgressView(view: View) {

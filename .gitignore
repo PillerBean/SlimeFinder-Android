@@ -8,6 +8,10 @@ local.properties
 captures/
 .externalNativeBuild/
 
+# 构建中间产物（宿主生成/编译）
+_env_probe/gen/
+tools/cachegen/out/
+
 # 产物
 *.apk
 *.aab
@@ -23,6 +27,8 @@ _env_probe/downloads/
 **/jniLibs/**/*.so
 
 # 测试临时截图/导出
+__pycache__/
+_env_probe/real_*.png
 _env_probe/shot_*.png
 _env_probe/anim_*.png
 _env_probe/bounce_*.png

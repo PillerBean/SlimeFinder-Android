@@ -2,7 +2,7 @@
 
 SlimeFinder 史莱姆区块查找器的 **Minecraft 基岩版 · 安卓版（功能阉割版）**。
 
-> 状态：开发环境决策已完成，**尚未开始应用编码**。当前仓库内容为环境决策文档、UI 排版规划、可行性验证用的最小工程与缓存规划脚本。
+> 状态：**P1 UI 已完成，P2 真实数据接入进行中**（真实史莱姆缓存 / 图案搜索 / 单人农场多层模型 / 群系地图均已在模拟器验证）。
 
 ## 与桌面版的关系
 
@@ -27,22 +27,31 @@ SlimeFinder 史莱姆区块查找器的 **Minecraft 基岩版 · 安卓版（功
 
 ## 开发进度与本地运行
 
-- **P1 已完成（模拟数据）**：Kotlin + 传统 View/自绘 Canvas 的核心 UI 与交互（查找、版本折叠列表、图案编辑、搜索进度、结果列表、地图、设置），全部搜索结果/地图内容为 Mock 数据，可在电脑模拟器上操作测试；
-- 截图与测试说明：[docs/dev/P1_模拟界面.md](docs/dev/P1_模拟界面.md)；
-- 一键（自动启动 AVD `api36` → 构建 → 安装 → 启动）：
+- **P1 已完成**：Kotlin + 传统 View/自绘 Canvas 核心 UI（查找、版本折叠列表、图案编辑、进度、结果、地图、设置）；见 [P1 说明](docs/dev/P1_模拟界面.md)；
+- **P2 进行中（真实数据）**：真实史莱姆位图 pack、真实图案搜索、真实单人农场多层模型（cubiomes-bedrock 群系/权重）、真实群系+史莱姆地图；开发缓存暂为 **±16,384 区块**；详见 [P2 说明](docs/dev/P2_真实数据接入.md)；
+- 完整构建（生成 pack → 编译 JNI → 安装）：
 
 ```powershell
+# 1) 宿主位图生成器（MSVC，复用桌面 FastMt AVX2）
+powershell -ExecutionPolicy Bypass -File tools\cachegen\build_cachegen.ps1
+tools\cachegen\out\cachegen.exe _env_probe\gen\bitmap_32768.raw -16384 -16384 32768
+# 2) raw -> assets/slimecache.pack
+python tools\cachegen\pack_from_raw.py --raw _env_probe\gen\bitmap_32768.raw --out app\src\main\assets\slimecache.pack --min-cx -16384 --min-cz -16384 --size 32768
+# 3) JNI（ndk-build，ASCII 暂存）
+powershell -ExecutionPolicy Bypass -File scripts\build_native.ps1
+# 4) 一键启动模拟器 + 构建 + 安装
 powershell -ExecutionPolicy Bypass -File scripts\run_on_emulator.ps1
 ```
 
-- 仅构建：`powershell -ExecutionPolicy Bypass -File scripts\build_debug.ps1`；APK：`app/build/outputs/apk/debug/app-debug.apk`；
-- 环境：JDK 21 + Gradle 9.6.0（或 `gradlew.bat`，distributionUrl 指向华为云镜像）+ Android SDK 37 / AVD api36。
+- 仅构建 App（pack/JNI 已就绪）：`scripts\build_debug.ps1`；APK：`app/build/outputs/apk/debug/app-debug.apk`；
+- 环境：JDK 21 + Gradle 9.6.0（或 `gradlew.bat`）+ Android SDK 37 / NDK r28c / AVD api36。
 
 ## 文档
 
 - [开发环境决策](docs/开发环境决策.md)（含 v3.16 机制大修影响、验证记录、风险、开发阶段规划）
 - [UI 排版规划](docs/UI排版规划.md)（9 张竖屏线框图 + 布局/交互规格）
-- [P1 模拟界面说明](docs/dev/P1_模拟界面.md)（已完成交互清单 + 截图 + 测试路径）
+- [P1 模拟界面说明](docs/dev/P1_模拟界面.md)（交互清单 + 截图 + 测试路径）
+- [P2 真实数据接入](docs/dev/P2_真实数据接入.md)（已接入功能 / 构建流程 / 与桌面差异 / 待办）
 - [环境探查报告](_env_probe/环境探查报告.md)
 
 ## 许可

@@ -21,6 +21,7 @@ class ProgressOverlay(context: Context) : FrameLayout(context) {
     private var found = 0
     private var cancelled = false
     private var finished = false
+    private var external = false
 
     var onCancel: (() -> Unit)? = null
     var onDone: (() -> Unit)? = null
@@ -52,6 +53,7 @@ class ProgressOverlay(context: Context) : FrameLayout(context) {
             val scannedK = (progress * 137).coerceAtLeast(0)
             scannedText.text = if (scannedK >= 1000) String.format("%.1fk", scannedK / 1000f) else scannedK.toString()
             speedText.text = if (progress <= 0) "--" else "12.4k/s"
+            if (external) return
             if (progress >= 100 && !finished) {
                 finished = true
                 handler.postDelayed({ if (!cancelled) onDone?.invoke() }, 220)
@@ -123,6 +125,28 @@ class ProgressOverlay(context: Context) : FrameLayout(context) {
             .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
         start()
     }
+
+    /** 切到外部进度模式：停止内置假进度，由真实搜索线程回调 updateProgress。 */
+    fun setExternal() {
+        external = true
+        handler.removeCallbacksAndMessages(null)
+    }
+
+    /** 真实搜索进度更新（主线程调用）。 */
+    fun updateProgress(percent: Int, stageLabel: String, foundCount: Int) {
+        if (cancelled) return
+        progress = percent.coerceIn(0, 100)
+        bar.setProgress(progress)
+        pctText.text = "$progress%"
+        etaText.text = if (progress >= 100) "" else "处理中…"
+        stageText.text = stageLabel
+        foundText.text = foundCount.toString()
+        val scanned = progress * 137
+        scannedText.text = if (scanned >= 1000) String.format("%.1fk", scanned / 1000f) else scanned.toString()
+        speedText.text = if (progress <= 0) "--" else "—"
+    }
+
+    val isCancelledFlag: Boolean get() = cancelled
 
     /** 淡出后再执行回调（取消/完成共用）。 */
     fun dismiss(onEnd: () -> Unit) {

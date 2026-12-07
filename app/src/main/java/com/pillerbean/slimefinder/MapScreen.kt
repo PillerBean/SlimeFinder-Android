@@ -32,6 +32,9 @@ class SlimeMapView(context: Context) : View(context) {
     var patterns: List<PatternWindow> = emptyList()
     var selected: Int = 0
         set(value) { field = value; invalidate() }
+    var world: SlimeWorld? = null
+    var biomeTiles: BiomeTileCache? = null
+    private val biomeCache = HashMap<Long, Int>()
     var onSelect: ((Int) -> Unit)? = null
     var onCoordinate: ((Int, Int) -> Unit)? = null
 
@@ -140,6 +143,25 @@ class SlimeMapView(context: Context) : View(context) {
     private fun screenX(bx: Float): Float = width / 2f + (bx - centerX) * scalePxPerBlock
     private fun screenY(bz: Float): Float = height / 2f + (bz - centerZ) * scalePxPerBlock
 
+    private fun biomeColor(gx: Int, gz: Int): Int {
+        val key = (gx.toLong() shl 32) xor (gz.toLong() and 0xFFFFFFFFL)
+        biomeCache[key]?.let { return BiomeColors.colorFor(it) }
+        val w = world
+        if (w != null && Native.available) {
+            val id = try {
+                Native.biomeAt(gx * 128, 63, gz * 128)
+            } catch (t: Throwable) {
+                -1
+            }
+            if (id >= 0) {
+                if (biomeCache.size > 30000) biomeCache.clear()
+                biomeCache[key] = id
+                return BiomeColors.colorFor(id)
+            }
+        }
+        return Mock.biomeColor(seed, gx * 128, gz * 128)
+    }
+
     private fun findMarker(px: Float, py: Float): Int {
         val n = if (farmMode) farms.size else patterns.size
         var best = -1
@@ -167,37 +189,62 @@ class SlimeMapView(context: Context) : View(context) {
         val minBz = centerZ - halfH
         val maxBz = centerZ + halfH
 
-        // 群系底色：128 方块格
-        val cell = 128
-        val gx0 = Mock.floorDiv(minBx.toInt(), cell) - 1
-        val gx1 = Mock.floorDiv(maxBx.toInt(), cell) + 1
-        val gz0 = Mock.floorDiv(minBz.toInt(), cell) - 1
-        val gz1 = Mock.floorDiv(maxBz.toInt(), cell) + 1
-        if ((gx1 - gx0).toLong() * (gz1 - gz0) < 20000) {
-            for (gx in gx0..gx1) {
-                for (gz in gz0..gz1) {
-                    biomePaint.color = Mock.biomeColor(seed, gx * cell, gz * cell)
-                    canvas.drawRect(
-                        screenX((gx * cell).toFloat()), screenY((gz * cell).toFloat()),
-                        screenX(((gx + 1) * cell).toFloat()), screenY(((gz + 1) * cell).toFloat()),
-                        biomePaint)
+        // 群系底色：真实瓦片（16 方块/格）或回退 Mock 128 方块格
+        val tiles = biomeTiles
+        if (tiles != null) {
+            val tb = BiomeTileCache.TILE_BLOCKS
+            val tx0 = Mock.floorDiv(minBx.toInt(), tb) - 1
+            val tx1 = Mock.floorDiv(maxBx.toInt(), tb) + 1
+            val tz0 = Mock.floorDiv(minBz.toInt(), tb) - 1
+            val tz1 = Mock.floorDiv(maxBz.toInt(), tb) + 1
+            for (tx in tx0..tx1) {
+                for (tz in tz0..tz1) {
+                    val bmp = tiles.tile(tx, tz) ?: continue
+                    rect.set(
+                        screenX((tx * tb).toFloat()), screenY((tz * tb).toFloat()),
+                        screenX(((tx + 1) * tb).toFloat()), screenY(((tz + 1) * tb).toFloat()))
+                    canvas.drawBitmap(bmp, null, rect, null)
+                }
+            }
+        } else {
+            val cell = 128
+            val gx0 = Mock.floorDiv(minBx.toInt(), cell) - 1
+            val gx1 = Mock.floorDiv(maxBx.toInt(), cell) + 1
+            val gz0 = Mock.floorDiv(minBz.toInt(), cell) - 1
+            val gz1 = Mock.floorDiv(maxBz.toInt(), cell) + 1
+            if ((gx1 - gx0).toLong() * (gz1 - gz0) < 20000) {
+                for (gx in gx0..gx1) {
+                    for (gz in gz0..gz1) {
+                        biomePaint.color = biomeColor(gx, gz)
+                        canvas.drawRect(
+                            screenX((gx * cell).toFloat()), screenY((gz * cell).toFloat()),
+                            screenX(((gx + 1) * cell).toFloat()), screenY(((gz + 1) * cell).toFloat()),
+                            biomePaint)
+                    }
                 }
             }
         }
 
-        // 网格线（128 方块）
+        // 网格线（128 方块，纯视觉参考）
         gridPaint.color = 0x1417251B
-        var gx = gx0
-        while (gx <= gx1) {
-            val x = screenX((gx * cell).toFloat())
-            canvas.drawLine(x, 0f, x, height.toFloat(), gridPaint)
-            gx++
-        }
-        var gz = gz0
-        while (gz <= gz1) {
-            val y = screenY((gz * cell).toFloat())
-            canvas.drawLine(0f, y, width.toFloat(), y, gridPaint)
-            gz++
+        val gridCell = 128
+        val ggx0 = Mock.floorDiv(minBx.toInt(), gridCell) - 1
+        val ggx1 = Mock.floorDiv(maxBx.toInt(), gridCell) + 1
+        val ggz0 = Mock.floorDiv(minBz.toInt(), gridCell) - 1
+        val ggz1 = Mock.floorDiv(maxBz.toInt(), gridCell) + 1
+        if ((ggx1 - ggx0).toLong() * (ggz1 - ggz0) < 20000) {
+            var gx = ggx0
+            while (gx <= ggx1) {
+                val x = screenX((gx * gridCell).toFloat())
+                canvas.drawLine(x, 0f, x, height.toFloat(), gridPaint)
+                gx++
+            }
+            var gz = ggz0
+            while (gz <= ggz1) {
+                val y = screenY((gz * gridCell).toFloat())
+                canvas.drawLine(0f, y, width.toFloat(), y, gridPaint)
+                gz++
+            }
         }
 
         // 史莱姆区块（16 方块；过小则跳过）
@@ -211,7 +258,9 @@ class SlimeMapView(context: Context) : View(context) {
             if ((cx1 - cx0).toLong() * (cz1 - cz0) < 60000) {
                 for (cx in cx0..cx1) {
                     for (cz in cz0..cz1) {
-                        if (!Mock.isSlimeChunk(cx, cz)) continue
+                        val slime = world?.let { it.contains(cx, cz) && it.isSlime(cx, cz) }
+                            ?: Mock.isSlimeChunk(cx, cz)
+                        if (!slime) continue
                         canvas.drawRect(
                             screenX((cx * 16).toFloat()), screenY((cz * 16).toFloat()),
                             screenX(((cx + 1) * 16).toFloat()), screenY(((cz + 1) * 16).toFloat()),
@@ -298,13 +347,18 @@ class MapScreen(
     init {
         orientation = VERTICAL
         setBackgroundColor(C.BG)
-        addView(context.appBar("地图", "种子 ${state.seed.ifBlank { "—" }} · ${BEDROCK_VERSIONS[state.versionIndex]}",
+        addView(context.appBar("地图", "种子 ${state.seed.ifBlank { "—" }} · ${BEDROCK_VERSIONS[state.versionIndex]} · 缓存 ±16,384",
             right = context.iconButton("?") { host.toast("P1 模拟地图：拖拽平移 / 双指缩放 / 双击放大；点击标记查看详情") }))
 
         val frame = FrameLayout(context)
         addView(frame, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         map.farmMode = state.lastSearchWasFarm || state.farmResults.isNotEmpty() && state.patternResults.isEmpty()
         map.seed = state.seed.toLongOrNull() ?: 0L
+        map.world = RealData.world
+        if (Native.available && state.seed.toLongOrNull() != null) {
+            Native.setWorld(state.seed.toLong(), BEDROCK_VERSIONS[state.versionIndex])
+            map.biomeTiles = BiomeTileCache(state.seed.toLong(), BEDROCK_VERSIONS[state.versionIndex])
+        }
         map.versionIndex = state.versionIndex
         map.simDistance = state.simDistance
         map.farms = state.farmResults
