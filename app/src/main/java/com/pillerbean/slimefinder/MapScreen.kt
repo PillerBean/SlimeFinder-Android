@@ -35,8 +35,12 @@ class SlimeMapView(context: Context) : View(context) {
     var world: SlimeWorld? = null
     var tileCache: MapTileCache? = null
     private val biomeCache = HashMap<Long, Int>()
-    private val tilePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val tilePaint = Paint().apply {
+        isFilterBitmap = false   // 与桌面 SmoothPixmapTransform=false 一致：像素风保持清晰
+        isAntiAlias = false
+    }
     private val placeholderPaint = Paint()
+    private var dragging = false
     var onSelect: ((Int) -> Unit)? = null
     var onCoordinate: ((Int, Int) -> Unit)? = null
 
@@ -73,13 +77,14 @@ class SlimeMapView(context: Context) : View(context) {
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean = true
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
+            dragging = true
             centerX += dx / scalePxPerBlock
             centerZ += dy / scalePxPerBlock
             invalidate()
             return true
         }
         override fun onDoubleTap(e: MotionEvent): Boolean {
-            scalePxPerBlock = (scalePxPerBlock * 1.6f).coerceIn(0.06f, 6f)
+            scalePxPerBlock = clampScale(scalePxPerBlock * 1.6f)
             invalidate()
             return true
         }
@@ -97,11 +102,13 @@ class SlimeMapView(context: Context) : View(context) {
     })
     private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(detector: ScaleGestureDetector): Boolean {
-            scalePxPerBlock = (scalePxPerBlock * detector.scaleFactor).coerceIn(0.06f, 6f)
+            scalePxPerBlock = clampScale(scalePxPerBlock * detector.scaleFactor)
             invalidate()
             return true
         }
     })
+
+    private fun clampScale(v: Float): Float = v.coerceIn(0.5f, 8f)
 
     fun resetView() {
         val c = focusBlock()
@@ -112,7 +119,7 @@ class SlimeMapView(context: Context) : View(context) {
     }
 
     fun zoomBy(factor: Float) {
-        scalePxPerBlock = (scalePxPerBlock * factor).coerceIn(0.06f, 6f)
+        scalePxPerBlock = clampScale(scalePxPerBlock * factor)
         invalidate()
     }
 
@@ -191,34 +198,34 @@ class SlimeMapView(context: Context) : View(context) {
         val minBz = centerZ - halfH
         val maxBz = centerZ + halfH
 
-        // 地图底图：群系 + 史莱姆 瓦片（后台生成、drawBitmap 绘制）
-        val fastTiles = tileCache
-        if (fastTiles != null) {
-            val tb = MapTileCache.TILE_BLOCKS
+        // 群系底图：双分辨率瓦片（桌面同款：>=4px/方块用 1:1，否则 1:4；最近邻绘制保持清晰）
+        val tiles = tileCache
+        if (tiles != null) {
+            val detail = MapTileCache.detailForScale(scalePxPerBlock)
+            val tb = MapTileCache.CELLS * detail
             val tx0 = Mock.floorDiv(minBx.toInt(), tb) - 1
             val tx1 = Mock.floorDiv(maxBx.toInt(), tb) + 1
             val tz0 = Mock.floorDiv(minBz.toInt(), tb) - 1
             val tz1 = Mock.floorDiv(maxBz.toInt(), tb) + 1
             for (tx in tx0..tx1) {
                 for (tz in tz0..tz1) {
+                    // 对齐到整数像素，相邻瓦片共享同一边界，避免缝隙
                     rect.set(
-                        screenX((tx * tb).toFloat()), screenY((tz * tb).toFloat()),
-                        screenX(((tx + 1) * tb).toFloat()), screenY(((tz + 1) * tb).toFloat()))
-                    val tile = fastTiles.get(tx, tz)
-                    if (tile == null) {
+                        Math.round(screenX((tx * tb).toFloat())).toFloat(),
+                        Math.round(screenY((tz * tb).toFloat())).toFloat(),
+                        Math.round(screenX(((tx + 1) * tb).toFloat())).toFloat(),
+                        Math.round(screenY(((tz + 1) * tb).toFloat())).toFloat())
+                    val bmp = tiles.get(detail, tx, tz)
+                    if (bmp == null) {
                         placeholderPaint.color = 0xFFE8EEE7.toInt()
                         canvas.drawRect(rect, placeholderPaint)
                     } else {
-                        rect.left -= 1f
-                        rect.top -= 1f
-                        rect.right += 1f
-                        rect.bottom += 1f
-                        canvas.drawBitmap(tile.bitmap, null, rect, tilePaint)
+                        canvas.drawBitmap(bmp, null, rect, tilePaint)
                     }
                 }
             }
         } else {
-            // 回退：没有种子/原生库时仍显示 Mock 群系与史莱姆（P1 观感）
+            // 回退：没有种子/原生库时仍显示 Mock 群系（P1 观感）
             val cell = 128
             val gx0 = Mock.floorDiv(minBx.toInt(), cell) - 1
             val gx1 = Mock.floorDiv(maxBx.toInt(), cell) + 1
@@ -227,7 +234,7 @@ class SlimeMapView(context: Context) : View(context) {
             if ((gx1 - gx0).toLong() * (gz1 - gz0) < 20000) {
                 for (gx in gx0..gx1) {
                     for (gz in gz0..gz1) {
-                        biomePaint.color = biomeColor(gx, gz)
+                        biomePaint.color = Mock.biomeColor(seed, gx * cell, gz * cell)
                         canvas.drawRect(
                             screenX((gx * cell).toFloat()), screenY((gz * cell).toFloat()),
                             screenX(((gx + 1) * cell).toFloat()), screenY(((gz + 1) * cell).toFloat()),
@@ -235,29 +242,10 @@ class SlimeMapView(context: Context) : View(context) {
                     }
                 }
             }
-            val chunkPx = 16 * scalePxPerBlock
-            if (chunkPx >= 2.2f) {
-                val cx0 = Mock.floorDiv(minBx.toInt(), 16)
-                val cx1 = Mock.floorDiv(maxBx.toInt(), 16)
-                val cz0 = Mock.floorDiv(minBz.toInt(), 16)
-                val cz1 = Mock.floorDiv(maxBz.toInt(), 16)
-                slimePaint.color = Color.argb(215, 62, 122, 78)
-                if ((cx1 - cx0).toLong() * (cz1 - cz0) < 60000) {
-                    for (cx in cx0..cx1) {
-                        for (cz in cz0..cz1) {
-                            val slime = world?.let { it.contains(cx, cz) && it.isSlime(cx, cz) }
-                                ?: Mock.isSlimeChunk(cx, cz)
-                            if (!slime) continue
-                            canvas.drawRect(
-                                screenX((cx * 16).toFloat()), screenY((cz * 16).toFloat()),
-                                screenX(((cx + 1) * 16).toFloat()), screenY(((cz + 1) * 16).toFloat()),
-                                slimePaint)
-                        }
-                    }
-                }
-            }
         }
 
+
+        if (!dragging) {
         // 选中候选的激活范围（农场：24..R 圆环；图案：窗口矩形）
         if (farmMode) {
             val f = farms.getOrNull(selected)
@@ -312,13 +300,22 @@ class SlimeMapView(context: Context) : View(context) {
         canvas.drawLine(cx + context.dp(10), cy, cx + context.dp(16), cy, crossPaint)
         canvas.drawLine(cx, cy - context.dp(16), cx, cy - context.dp(10), crossPaint)
         canvas.drawLine(cx, cy + context.dp(10), cx, cy + context.dp(16), crossPaint)
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         scaleDetector.onTouchEvent(event)
         gestures.onTouchEvent(event)
-        if (event.action == MotionEvent.ACTION_DOWN) performClick()
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> performClick()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (dragging) {
+                    dragging = false
+                    invalidate()
+                }
+            }
+        }
         return true
     }
 }
@@ -344,8 +341,7 @@ class MapScreen(
         map.seed = state.seed.toLongOrNull() ?: 0L
         map.world = RealData.world
         if (Native.available && state.seed.toLongOrNull() != null) {
-            val cache = MapTileCache(RealData.world, state.seed.toLong(),
-                BEDROCK_VERSIONS[state.versionIndex])
+            val cache = MapTileCache(RealData.world, state.seed.toLong(), BEDROCK_VERSIONS[state.versionIndex])
             cache.onTileLoaded = { map.invalidate() }
             map.tileCache = cache
         }

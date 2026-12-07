@@ -27,6 +27,8 @@ _env_probe/downloads/
 **/jniLibs/**/*.so
 
 # 测试临时截图/导出
+_env_probe/dual_*.png
+_env_probe/bake_*.png
 _env_probe/keypad*.png
 _env_probe/map_*.png
 __pycache__/
