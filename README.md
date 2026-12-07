@@ -1,6 +1,7 @@
 # SlimeFinder-Android
 
 SlimeFinder 史莱姆区块查找器的 **Minecraft 基岩版 · 安卓版（功能阉割版）**。
+应用名：**SlimeFinder**；图标：史莱姆方块（mipmap 48–192px，v0.3.1 发布后提交）。
 
 > 状态：**P1 UI 已完成，P2 真实数据接入进行中**；已发布预览安装包 **v0.3.1 preview（内置缓存 ±1,024 区块，地图显示优化）** → [Releases](https://github.com/PillerBean/SlimeFinder-Android/releases/tag/v0.3.1-preview1024)。
 

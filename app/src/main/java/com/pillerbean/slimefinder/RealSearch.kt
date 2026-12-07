@@ -7,16 +7,20 @@ import kotlin.math.roundToInt
 
 typealias Progress = (percent: Int, stage: String, found: Int) -> Unit
 
-/** 真实数据搜索：图案搜索 + 单人农场（v3.16 多层模型，简化候选/挂机点枚举）。 */
+/** 真实数据搜索：图案搜索 + 单人农场（v3.16 多层模型，口径对齐桌面 BedrockFarm）。 */
 object RealSearch {
+
+    private data class RingChunk(val cx: Int, val cz: Int, val area: Double)
+
+    private data class FarmLayer(val spawnY: Int, val chunks: ArrayList<Pair<Int, Double>>)
 
     // ---------------- 图案搜索 ----------------
 
     fun patternSearch(world: SlimeWorld, state: AppState, progress: Progress,
                       cancelled: () -> Boolean): List<PatternWindow> {
         val base = state.pattern
-        var rows = state.patternRows
-        var cols = state.patternCols
+        val rows = state.patternRows
+        val cols = state.patternCols
         val rotations = if (state.directionLocked) listOf(base) else rotationsOf(base, rows, cols)
         val radius = state.patternRange.coerceIn(16, 16000)
         val matches = ArrayList<PatternWindow>()
@@ -24,7 +28,6 @@ object RealSearch {
         rotations.forEachIndexed { rot, pat ->
             val pr = pat.size
             val pc = pat[0].size
-            // 锚点：第一个“必须史莱姆”格
             var anchorR = 0
             var anchorC = 0
             var foundAnchor = false
@@ -37,8 +40,10 @@ object RealSearch {
             val minCz = max(-radius, world.minCz) - anchorR
             val maxCz = min(radius, world.maxCz) - anchorR
             if (minCx > maxCx || minCz > maxCz) return@forEachIndexed
+            val rotSpan = max(1L, (maxCx - minCx + 1).toLong() * (maxCz - minCz + 1))
+            doneCells = 0L
             for (cz in minCz..maxCz) {
-                if (cancelled()) return matches.sortedBy { it.distance }.take(state.patternTarget)
+                if (cancelled()) return finishPattern(matches, state, world)
                 for (cx in minCx..maxCx) {
                     doneCells++
                     if (!world.isSlime(cx + anchorC, cz + anchorR)) continue
@@ -57,15 +62,54 @@ object RealSearch {
                     }
                 }
                 if ((cz and 63) == 0) {
-                    val pct = ((doneCells.toDouble() / (rotations.size.toDouble() *
-                        max(1, (maxCx - minCx + 1).toLong() * (maxCz - minCz + 1)))) * 100).toInt()
-                    progress(pct.coerceIn(0, 99), if (rot > 0) "阶段 2/3 · 旋转变体 $rot" else "阶段 1/3 · 比对图案",
+                    val local = (doneCells * 100 / rotSpan).toInt().coerceIn(0, 100)
+                    val pct = ((rot * 100 + local) / rotations.size).coerceIn(0, 99)
+                    progress(pct, if (rot > 0) "阶段 2/3 · 旋转变体 $rot" else "阶段 1/3 · 比对图案",
                         matches.size)
                 }
             }
         }
-        val sorted = matches.distinctBy { it.minChunkX to it.minChunkZ }.sortedBy { it.distance }
-        return sorted.take(state.patternTarget).mapIndexed { i, p -> p.copy(rank = i + 1) }
+        progress(99, "阶段 3/3 · 过滤河流/不可刷群系", matches.size)
+        return finishPattern(matches, state, world)
+    }
+
+    /** 桌面 BedrockRiverFilter 同口径：窗口中心 (x,z) 在 Y=38 处 river / 权重 0 群系剔除，frozen_river 保留。 */
+    private fun finishPattern(matches: List<PatternWindow>, state: AppState,
+                              world: SlimeWorld): List<PatternWindow> {
+        val (_, hasSulfur, _) = versionInfo(state.versionIndex)
+        var kept: List<PatternWindow> = matches
+        if (Native.available && matches.isNotEmpty()) {
+            val seed = state.seed.toLongOrNull()
+            if (seed != null) {
+                Native.setWorld(seed, BEDROCK_VERSIONS[state.versionIndex])
+                val filtered = ArrayList<PatternWindow>(matches.size)
+                for (m in matches) {
+                    val id = try {
+                        Native.biomeAt(m.centerBlockX, 38, m.centerBlockZ)
+                    } catch (t: Throwable) {
+                        -1
+                    }
+                    if (id < 0) {
+                        filtered.add(m)
+                        continue
+                    }
+                    val w = try {
+                        Native.bedrockWeight(id, hasSulfur)
+                    } catch (t: Throwable) {
+                        1.0
+                    }
+                    if (id == 7 || w <= 0.0) continue // river 或 蘑菇岛/深暗等 0 权重
+                    filtered.add(m)
+                }
+                kept = filtered
+                android.util.Log.i("SlimeFinder", "pattern river/biome filter: " +
+                    (matches.size - filtered.size) + " removed")
+            }
+        }
+        return kept.distinctBy { it.minChunkX to it.minChunkZ }
+            .sortedBy { it.distance }
+            .take(state.patternTarget)
+            .mapIndexed { i, p -> p.copy(rank = i + 1) }
     }
 
     private fun matchAt(world: SlimeWorld, pat: Array<IntArray>, left: Int, top: Int): Boolean {
@@ -89,7 +133,7 @@ object RealSearch {
         return listOf(base, r90, r180, r270)
     }
 
-    // ---------------- 单人农场（v3.16 多层模型） ----------------
+    // ---------------- 单人农场（v3.16 多层模型，对齐桌面 BedrockFarm） ----------------
 
     /** 版本机制 profile：1.18+ 负 Y/26 层，26.30+ 硫方怪竞争。 */
     fun versionInfo(versionIndex: Int): Triple<Boolean, Boolean, Int> {
@@ -103,8 +147,8 @@ object RealSearch {
                    cancelled: () -> Boolean): List<FarmCandidate> {
         val seed = state.seed.toLongOrNull() ?: 0L
         val versionLabel = BEDROCK_VERSIONS[state.versionIndex]
-        val (modern, hasSulfur, layers) = versionInfo(state.versionIndex)
-        val floorStart = if (modern) -64 else 0
+        val (modern, hasSulfur, layersN) = versionInfo(state.versionIndex)
+        val worldMin = if (modern) -64 else 0
         val inner = 24
         val outer = if (state.simDistance <= 4) 44 else 128
         val cacheRadius = world.radiusChunks
@@ -112,7 +156,7 @@ object RealSearch {
         val rangeChunks = state.farmRange.coerceIn(64, maxFarmChunks)
         val rangeBlocks = rangeChunks * 16
 
-        // 1) 候选初筛：网格扫描 + 环带史莱姆覆盖
+        // 1) 候选初筛：网格扫描 + 环带史莱姆覆盖（区块中心近似，快速）
         var step = max(64, 2 * rangeBlocks / 64)
         step = (step / 16) * 16
         var gridN = (2 * rangeBlocks / step + 1).toLong()
@@ -120,7 +164,7 @@ object RealSearch {
             step += 64
             gridN = (2 * rangeBlocks / step + 1).toLong()
         }
-        val coarse = ArrayList<Triple<Int, Int, Int>>() // bx, bz, coverage
+        val coarse = ArrayList<Triple<Int, Int, Int>>()
         val totalCells = (gridN * gridN).toDouble()
         var scanned = 0L
         var bz = -rangeBlocks
@@ -137,11 +181,9 @@ object RealSearch {
                 "阶段 1/3 · 环带覆盖初筛", coarse.size)
             bz += step
         }
-        android.util.Log.i("SlimeFinder", "farm coarse=" + coarse.size + " step=" + step +
-            " rangeBlocks=" + rangeBlocks + " ring=" + inner + ".." + outer)
         if (coarse.isEmpty()) return emptyList()
         coarse.sortByDescending { it.third }
-        // 最小间距 24 方块
+        val poolLimit = min(48, max(24, state.farmTarget * 3))
         val picked = ArrayList<Triple<Int, Int, Int>>()
         for (c in coarse) {
             var ok = true
@@ -150,93 +192,156 @@ object RealSearch {
                 val dz = (c.second - p.second).toLong()
                 if (dx * dx + dz * dz < 24L * 24L) { ok = false; break }
             }
-            if (ok) { picked.add(c); if (picked.size >= 24) break }
+            if (ok) {
+                picked.add(c)
+                if (picked.size >= poolLimit) break
+            }
         }
 
         if (Native.available) {
-            android.util.Log.i("SlimeFinder", "native setWorld=" +
-                Native.setWorld(seed, versionLabel))
+            Native.setWorld(seed, versionLabel)
         }
 
-        // 2) 逐层群系/硫方怪 + 挂机点枚举
+        // 2) 固定农场 footprint：逐区块 8×8 采样求环带内面积（与桌面 BedrockFarm 一致）
+        // 3) 逐层群系/硫方怪 + 桌面同款 AFK 点粗细搜索（±64/step16 粗搜，再 ±8/±24 精修）
         val results = ArrayList<FarmCandidate>(picked.size)
         picked.forEachIndexed { idx, cand ->
             if (cancelled()) return results.sortedByDescending { it.averageEfficiency }
                 .mapIndexed { i, c -> c.copy(rank = i + 1) }
-            val bx = cand.first
-            val bz = cand.second
-            val ringSlime = ringSlimeChunks(world, bx, bz, inner, outer)
-            if (ringSlime.isEmpty()) {
+            // 候选中心局部精修（1 格精度）：参照桌面 AfkPlanner 的粗扫+精修思路
+            val refined = refineFarmCenter(world, cand.first, cand.second, inner, outer)
+            val bx = refined.first
+            val bz = refined.second
+            val ring = exactRingChunks(world, bx, bz, inner, outer)
+            if (ring.isEmpty()) {
                 progress(15 + (idx + 1) * 85 / picked.size, "阶段 2/3 · 逐层群系与权重", results.size)
                 return@forEachIndexed
             }
-            val layerArea = DoubleArray(layers)
-            val layerWeights = Array(layers) { DoubleArray(ringSlime.size) }
+            val layers = ArrayList<FarmLayer>(layersN)
+            var validLayers = 0
             var sulfurLayers = 0
-            for (li in 0 until layers) {
-                val spawnY = floorStart + 1 + li * 4
-                val xs = IntArray(ringSlime.size) { ringSlime[it].first * 16 + 8 }
-                val ys = IntArray(ringSlime.size) { spawnY }
-                val zs = IntArray(ringSlime.size) { ringSlime[it].second * 16 + 8 }
+            for (li in 0 until layersN) {
+                val spawnY = worldMin + 1 + li * 4
+                val xs = IntArray(ring.size) { ring[it].cx * 16 + 8 }
+                val ys = IntArray(ring.size) { spawnY }
+                val zs = IntArray(ring.size) { ring[it].cz * 16 + 8 }
                 val ids = if (Native.available) Native.biomeBatch(xs, ys, zs) else null
-                var sulfurHere = false
-                for (ci in ringSlime.indices) {
+                val chunks = ArrayList<Pair<Int, Double>>(ring.size)
+                var sulfurChunks = 0
+                for (ci in ring.indices) {
                     val id = ids?.getOrNull(ci) ?: -1
-                    val w = if (Native.available && id >= 0) {
-                        Native.bedrockWeight(id, hasSulfur)
-                    } else 1.0
-                    if (hasSulfur && id == 187) sulfurHere = true
-                    layerWeights[li][ci] = w
-                    layerArea[li] += w * 256.0
+                    var w = 1.0
+                    if (Native.available && id >= 0) {
+                        w = Native.bedrockWeight(id, hasSulfur)
+                        if (w <= 0.0) continue
+                    }
+                    var p = 1.0
+                    if (hasSulfur && id == 187) {
+                        p = 0.4
+                        sulfurChunks++
+                    }
+                    chunks.add(ci to ring[ci].area * w * p)
                 }
-                if (sulfurHere) sulfurLayers++
+                if (chunks.isNotEmpty()) validLayers++
+                if (sulfurChunks > 0) sulfurLayers++
+                layers.add(FarmLayer(spawnY, chunks))
                 if (cancelled()) return@forEachIndexed
             }
-            // 挂机点 Y：枚举各层 spawnY（简化：X/Z 固定在候选中心）
-            var bestTotal = 0.0
-            var bestAfkY = floorStart + 1
-            var bestActive = 0
-            for (afkLayer in 0 until layers) {
-                val afkY = floorStart + 1 + afkLayer * 4
+            if (validLayers == 0) {
+                progress(15 + (idx + 1) * 85 / picked.size, "阶段 2/3 · 逐层群系与权重", results.size)
+                return@forEachIndexed
+            }
+
+            val inner2 = inner.toDouble() * inner
+            val outer2 = outer.toDouble() * outer
+            fun eval(px: Int, py: Int, pz: Int): Pair<Double, Int> {
+                val playerCx = Math.floorDiv(px, 16)
+                val playerCz = Math.floorDiv(pz, 16)
                 var total = 0.0
                 var active = 0
-                for (li in 0 until layers) {
-                    val dy = (floorStart + 1 + li * 4 - afkY).toDouble()
-                    var layerSum = 0.0
-                    for (ci in ringSlime.indices) {
-                        val dx = (ringSlime[ci].first * 16 + 8 - bx).toDouble()
-                        val dz = (ringSlime[ci].second * 16 + 8 - bz).toDouble()
+                for (layer in layers) {
+                    if (layer.chunks.isEmpty()) continue
+                    var layerActive = false
+                    val spawnY = layer.spawnY
+                    for ((ci, weightedArea) in layer.chunks) {
+                        val fc = ring[ci]
+                        if (!chunkSimulated(playerCx, playerCz, fc.cx, fc.cz, state.simDistance)) continue
+                        val dx = fc.cx * 16.0 + 8.0 - px
+                        val dz = fc.cz * 16.0 + 8.0 - pz
+                        val dy = (spawnY - py).toDouble()
                         val d2 = dx * dx + dy * dy + dz * dz
-                        if (d2 >= inner.toDouble() * inner && d2 <= outer.toDouble() * outer) {
-                            layerSum += layerWeights[li][ci] * 256.0
-                        }
+                        if (d2 < inner2 || d2 > outer2) continue
+                        total += weightedArea
+                        layerActive = true
                     }
-                    if (layerSum > 0) active++
-                    total += layerSum
+                    if (layerActive) active++
                 }
-                if (total > bestTotal + 1e-9) {
-                    bestTotal = total
-                    bestAfkY = afkY
-                    bestActive = active
+                return total to active
+            }
+
+            val span = min(64, outer)
+            val stepCoarse = 16
+            var bestX = bx
+            var bestZ = bz
+            var bestY = layers.first().spawnY
+            var bestActive = 0
+            var bestTotal = -1.0
+            for (layer in layers) {
+                val py = layer.spawnY
+                var dz = -span
+                while (dz <= span) {
+                    var dx = -span
+                    while (dx <= span) {
+                        val (t, a) = eval(bx + dx, py, bz + dz)
+                        if (t > bestTotal + 1e-9) {
+                            bestTotal = t
+                            bestActive = a
+                            bestX = bx + dx
+                            bestY = py
+                            bestZ = bz + dz
+                        }
+                        dx += stepCoarse
+                    }
+                    dz += stepCoarse
                 }
             }
-            val validLayers = layerArea.count { it > 0.0 }
-            if (bestTotal <= 0.0) {
-                // 兜底：用最接近中心层的覆盖
-                bestTotal = layerArea.sum()
-                bestActive = validLayers
-                bestAfkY = floorStart + 1 + (layers / 2) * 4
+            if (bestTotal < 0.0) {
+                progress(15 + (idx + 1) * 85 / picked.size, "阶段 3/3 · 枚举最佳挂机点", results.size)
+                return@forEachIndexed
             }
+            val fine = 8
+            var sy = -24
+            while (sy <= 24) {
+                val py = bestY + sy
+                var sz = -fine
+                while (sz <= fine) {
+                    var sx = -fine
+                    while (sx <= fine) {
+                        val (t, a) = eval(bestX + sx, py, bestZ + sz)
+                        if (t > bestTotal + 1e-9) {
+                            bestTotal = t
+                            bestActive = a
+                            bestX += sx
+                            bestY = py
+                            bestZ += sz
+                        }
+                        sx += 2
+                    }
+                    sz += 2
+                }
+                sy += 4
+            }
+
             results.add(FarmCandidate(
                 rank = 0,
-                averageEfficiency = (bestTotal / layers).roundToInt(),
-                layersTotal = layers,
+                averageEfficiency = (bestTotal / layersN).roundToInt(),
+                layersTotal = layersN,
                 validLayers = validLayers,
                 activeLayers = bestActive,
                 sulfurLayers = sulfurLayers,
-                afkX = bx,
-                afkY = bestAfkY,
-                afkZ = bz,
+                afkX = bestX,
+                afkY = bestY,
+                afkZ = bestZ,
                 farmCenterChunkX = Math.floorDiv(bx, 16),
                 farmCenterChunkZ = Math.floorDiv(bz, 16),
                 distance = hypot(bx.toDouble(), bz.toDouble()).roundToInt()
@@ -249,7 +354,69 @@ object RealSearch {
             .mapIndexed { i, c -> c.copy(rank = i + 1) }
     }
 
-    /** 环带内史莱姆区块的覆盖面积（每区块 256 格）。 */
+    /** 候选中心局部精修：64/16 → 8/2 → 2/1 逐级逼近，保证落点接近区块角点（1 格精度）。 */
+    private fun refineFarmCenter(world: SlimeWorld, startX: Int, startZ: Int,
+                                 inner: Int, outer: Int): Pair<Int, Int> {
+        var px = startX
+        var pz = startZ
+        var best = ringCoverage(world, px, pz, inner, outer)
+        val passes = arrayOf(64 to 16, 8 to 2, 2 to 1)
+        for ((span, step) in passes) {
+            var localX = px
+            var localZ = pz
+            var localBest = best
+            var dz = -span
+            while (dz <= span) {
+                var dx = -span
+                while (dx <= span) {
+                    val cov = ringCoverage(world, px + dx, pz + dz, inner, outer)
+                    if (cov > localBest) {
+                        localBest = cov
+                        localX = px + dx
+                        localZ = pz + dz
+                    }
+                    dx += step
+                }
+                dz += step
+            }
+            px = localX
+            pz = localZ
+            best = localBest
+        }
+        return px to pz
+    }
+
+    /** 环带内与 annulus 相交的史莱姆区块：每区块 8×8 采样求实际覆盖面积（桌面 BedrockFarm 同口径）。 */
+    private fun exactRingChunks(world: SlimeWorld, bx: Int, bz: Int, inner: Int, outer: Int):
+        List<RingChunk> {
+        val out = ArrayList<RingChunk>(32)
+        val cx0 = Math.floorDiv(bx - outer, 16)
+        val cx1 = Math.floorDiv(bx + outer, 16)
+        val cz0 = Math.floorDiv(bz - outer, 16)
+        val cz1 = Math.floorDiv(bz + outer, 16)
+        val inner2 = inner.toDouble() * inner
+        val outer2 = outer.toDouble() * outer
+        for (cz in cz0..cz1) {
+            for (cx in cx0..cx1) {
+                if (!world.contains(cx, cz) || !world.isSlime(cx, cz)) continue
+                var inside = 0
+                for (sz in 0 until 8) {
+                    for (sx in 0 until 8) {
+                        val bxx = cx * 16 + sx * 2 + 1
+                        val bzz = cz * 16 + sz * 2 + 1
+                        val dx = (bxx - bx).toDouble()
+                        val dz = (bzz - bz).toDouble()
+                        val d2 = dx * dx + dz * dz
+                        if (d2 >= inner2 && d2 <= outer2) inside++
+                    }
+                }
+                if (inside > 0) out.add(RingChunk(cx, cz, inside * 4.0))
+            }
+        }
+        return out
+    }
+
+    /** 环带内史莱姆区块的覆盖面积近似（每区块 256 格，仅用于候选初筛）。 */
     private fun ringCoverage(world: SlimeWorld, bx: Int, bz: Int, inner: Int, outer: Int): Int {
         var n = 0
         val cx0 = Math.floorDiv(bx - outer, 16)
@@ -268,22 +435,9 @@ object RealSearch {
         return n * 256
     }
 
-    private fun ringSlimeChunks(world: SlimeWorld, bx: Int, bz: Int, inner: Int, outer: Int):
-        List<Pair<Int, Int>> {
-        val out = ArrayList<Pair<Int, Int>>(32)
-        val cx0 = Math.floorDiv(bx - outer, 16)
-        val cx1 = Math.floorDiv(bx + outer, 16)
-        val cz0 = Math.floorDiv(bz - outer, 16)
-        val cz1 = Math.floorDiv(bz + outer, 16)
-        val inner2 = inner.toLong() * inner
-        val outer2 = outer.toLong() * outer
-        for (cz in cz0..cz1) for (cx in cx0..cx1) {
-            val dx = (cx * 16 + 8 - bx).toLong()
-            val dz = (cz * 16 + 8 - bz).toLong()
-            val d2 = dx * dx + dz * dz
-            if (d2 < inner2 || d2 > outer2) continue
-            if (world.isSlime(cx, cz)) out.add(cx to cz)
-        }
-        return out
+    /** 桌面 BedrockFarm::chunkSimulated 同口径。 */
+    private fun chunkSimulated(playerCx: Int, playerCz: Int, cx: Int, cz: Int, sim: Int): Boolean {
+        if (sim <= 0) return true
+        return Math.abs(cx - playerCx) + Math.abs(cz - playerCz) <= sim - 1
     }
 }
