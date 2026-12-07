@@ -286,171 +286,233 @@ object RealSearch {
 
         // 2) 固定农场 footprint：逐区块 8×8 采样求环带内面积（与桌面 BedrockFarm 一致）
         // 3) 逐层群系/硫方怪 + 桌面同款 AFK 点粗细搜索（±64/step16 粗搜，再 ±8/±24 精修）
-        val results = ArrayList<FarmCandidate>(picked.size)
-        picked.forEachIndexed { idx, cand ->
-            if (cancelled()) return results.sortedByDescending { it.averageEfficiency }
-                .mapIndexed { i, c -> c.copy(rank = i + 1) }
-            // 预筛候选已在该区块内做过 1 格内核精修；粗扫候选再做局部精修。
-            val bx: Int
-            val bz: Int
-            if (pickedFromPrescan) {
-                bx = cand.first
-                bz = cand.second
-            } else {
-                val refined = refineFarmCenter(world, cand.first, cand.second, inner, outer)
-                bx = refined.first
-                bz = refined.second
+        //    候选之间彼此独立：并行分析（native 群系查询内部有锁，采样串行、AFK 评估并行），
+        //    不改变任何候选的评估逻辑/结果，只缩短总耗时。
+        val results = java.util.Collections.synchronizedList(ArrayList<FarmCandidate>(picked.size))
+        val completed = java.util.concurrent.atomic.AtomicInteger(0)
+        val threads = minOf(6, Runtime.getRuntime().availableProcessors().coerceAtLeast(1))
+        if (threads <= 1) {
+            picked.forEach { cand ->
+                val r = analyzeFarmCandidate(world, cand.first, cand.second, pickedFromPrescan,
+                    inner, outer, layersN, worldMin, hasSulfur, state, cancelled)
+                val done = completed.incrementAndGet()
+                if (r != null) results.add(r)
+                progress(2, done * 100 / picked.size, results.size, coarseScanned + done,
+                    "逐层群系/挂机点（$done/${picked.size}）")
             }
-            val ring = exactRingChunks(world, bx, bz, inner, outer)
-            if (ring.isEmpty()) {
-                val sp = (idx + 1) * 100 / picked.size
-                progress(2, sp, results.size, coarseScanned + (idx + 1), "逐层群系与权重")
-                progress(2, sp, results.size, coarseScanned + (idx + 1), "枚举最佳挂机点")
-                return@forEachIndexed
-            }
-            val layers = ArrayList<FarmLayer>(layersN)
-            var validLayers = 0
-            var sulfurLayers = 0
-            for (li in 0 until layersN) {
-                val spawnY = worldMin + 1 + li * 4
-                val xs = IntArray(ring.size) { ring[it].cx * 16 + 8 }
-                val ys = IntArray(ring.size) { spawnY }
-                val zs = IntArray(ring.size) { ring[it].cz * 16 + 8 }
-                val ids = if (Native.available) Native.biomeBatch(xs, ys, zs) else null
-                val chunks = ArrayList<Pair<Int, Double>>(ring.size)
-                var sulfurChunks = 0
-                for (ci in ring.indices) {
-                    val id = ids?.getOrNull(ci) ?: -1
-                    var w = 1.0
-                    if (Native.available && id >= 0) {
-                        w = Native.bedrockWeight(id, hasSulfur)
-                        if (w <= 0.0) continue
-                    }
-                    var p = 1.0
-                    if (hasSulfur && id == 187) {
-                        p = 0.4
-                        sulfurChunks++
-                    }
-                    chunks.add(ci to ring[ci].area * w * p)
+        } else {
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(threads)
+            try {
+                val futures = picked.map { cand ->
+                    pool.submit(java.util.concurrent.Callable {
+                        if (cancelled()) return@Callable null
+                        val r = analyzeFarmCandidate(world, cand.first, cand.second, pickedFromPrescan,
+                            inner, outer, layersN, worldMin, hasSulfur, state, cancelled)
+                        val done = completed.incrementAndGet()
+                        if (r != null) results.add(r)
+                        progress(2, done * 100 / picked.size, results.size, coarseScanned + done,
+                            "逐层群系/挂机点（$done/${picked.size}）")
+                        r
+                    })
                 }
-                if (chunks.isNotEmpty()) validLayers++
-                if (sulfurChunks > 0) sulfurLayers++
-                layers.add(FarmLayer(spawnY, chunks))
-                if (cancelled()) return@forEachIndexed
-            }
-            if (validLayers == 0) {
-                val sp = (idx + 1) * 100 / picked.size
-                progress(2, sp, results.size, coarseScanned + (idx + 1), "逐层群系与权重")
-                progress(2, sp, results.size, coarseScanned + (idx + 1), "枚举最佳挂机点")
-                return@forEachIndexed
-            }
-            progress(2, (idx + 1) * 100 / picked.size, results.size, coarseScanned + (idx + 1),
-                "逐层群系与权重（候选 ${idx + 1}/${picked.size}）")
-
-            val inner2 = inner.toDouble() * inner
-            val outer2 = outer.toDouble() * outer
-            fun eval(px: Int, py: Int, pz: Int): Pair<Double, Int> {
-                val playerCx = Math.floorDiv(px, 16)
-                val playerCz = Math.floorDiv(pz, 16)
-                var total = 0.0
-                var active = 0
-                for (layer in layers) {
-                    if (layer.chunks.isEmpty()) continue
-                    var layerActive = false
-                    val spawnY = layer.spawnY
-                    for ((ci, weightedArea) in layer.chunks) {
-                        val fc = ring[ci]
-                        if (!chunkSimulated(playerCx, playerCz, fc.cx, fc.cz, state.simDistance)) continue
-                        val dx = fc.cx * 16.0 + 8.0 - px
-                        val dz = fc.cz * 16.0 + 8.0 - pz
-                        val dy = (spawnY - py).toDouble()
-                        val d2 = dx * dx + dy * dy + dz * dz
-                        if (d2 < inner2 || d2 > outer2) continue
-                        total += weightedArea
-                        layerActive = true
+                for (f in futures) {
+                    try {
+                        f.get()
+                    } catch (e: java.util.concurrent.ExecutionException) {
+                        android.util.Log.e("SlimeFinder", "farm candidate failed", e.cause)
                     }
-                    if (layerActive) active++
                 }
-                return total to active
+            } finally {
+                pool.shutdown()
             }
-
-            val span = min(64, outer)
-            val stepCoarse = 16
-            var bestX = bx
-            var bestZ = bz
-            var bestY = layers.first().spawnY
-            var bestActive = 0
-            var bestTotal = -1.0
-            for (layer in layers) {
-                val py = layer.spawnY
-                var dz = -span
-                while (dz <= span) {
-                    var dx = -span
-                    while (dx <= span) {
-                        val (t, a) = eval(bx + dx, py, bz + dz)
-                        if (t > bestTotal + 1e-9) {
-                            bestTotal = t
-                            bestActive = a
-                            bestX = bx + dx
-                            bestY = py
-                            bestZ = bz + dz
-                        }
-                        dx += stepCoarse
-                    }
-                    dz += stepCoarse
-                }
-            }
-            if (bestTotal < 0.0) {
-                progress(2, (idx + 1) * 100 / picked.size, results.size, coarseScanned + (idx + 1),
-                    "枚举最佳挂机点（候选 ${idx + 1}/${picked.size}）")
-                return@forEachIndexed
-            }
-            val fine = 8
-            var sy = -24
-            while (sy <= 24) {
-                val py = bestY + sy
-                var sz = -fine
-                while (sz <= fine) {
-                    var sx = -fine
-                    while (sx <= fine) {
-                        val (t, a) = eval(bestX + sx, py, bestZ + sz)
-                        if (t > bestTotal + 1e-9) {
-                            bestTotal = t
-                            bestActive = a
-                            bestX += sx
-                            bestY = py
-                            bestZ += sz
-                        }
-                        sx += 2
-                    }
-                    sz += 2
-                }
-                sy += 4
-            }
-
-            results.add(FarmCandidate(
-                rank = 0,
-                averageEfficiency = (bestTotal / layersN).roundToInt(),
-                layersTotal = layersN,
-                validLayers = validLayers,
-                activeLayers = bestActive,
-                sulfurLayers = sulfurLayers,
-                afkX = bestX,
-                afkY = bestY,
-                afkZ = bestZ,
-                farmCenterChunkX = Math.floorDiv(bx, 16),
-                farmCenterChunkZ = Math.floorDiv(bz, 16),
-                distance = hypot(
-                    bx / 16.0 - state.startChunkX,
-                    bz / 16.0 - state.startChunkZ
-                ).roundToInt()
-            ))
-            progress(2, (idx + 1) * 100 / picked.size, results.size, coarseScanned + (idx + 1),
-                "枚举最佳挂机点（候选 ${idx + 1}/${picked.size}）")
         }
         return results.sortedByDescending { it.averageEfficiency }
             .take(state.farmTarget)
             .mapIndexed { i, c -> c.copy(rank = i + 1) }
+    }
+
+    private data class FlatFarm(
+        val layerSpawnY: IntArray,
+        val layerStart: IntArray,
+        val layerEnd: IntArray,
+        val idx: IntArray,
+        val weights: DoubleArray,
+        val validLayers: Int,
+        val sulfurLayers: Int
+    )
+
+    /** 单个候选的完整评估：1 格中心 + 26/10 层群系权重 + 桌面同款 AFK 粗细搜索。 */
+    private fun analyzeFarmCandidate(
+        world: SlimeWorld, candX: Int, candZ: Int, pickedFromPrescan: Boolean,
+        inner: Int, outer: Int, layersN: Int, worldMin: Int, hasSulfur: Boolean,
+        state: AppState, cancelled: () -> Boolean
+    ): FarmCandidate? {
+        if (cancelled()) return null
+        val bx: Int
+        val bz: Int
+        if (pickedFromPrescan) {
+            bx = candX
+            bz = candZ
+        } else {
+            val refined = refineFarmCenter(world, candX, candZ, inner, outer)
+            bx = refined.first
+            bz = refined.second
+        }
+        val ring = exactRingChunks(world, bx, bz, inner, outer)
+        if (ring.isEmpty()) return null
+        val n = ring.size
+        val rcx = IntArray(n) { ring[it].cx }
+        val rcz = IntArray(n) { ring[it].cz }
+        val rarea = DoubleArray(n) { ring[it].area }
+        val total = layersN * n
+        val xs = IntArray(total)
+        val ys = IntArray(total)
+        val zs = IntArray(total)
+        val spawnYs = IntArray(layersN)
+        var k = 0
+        for (li in 0 until layersN) {
+            val spawnY = worldMin + 1 + li * 4
+            spawnYs[li] = spawnY
+            for (ci in 0 until n) {
+                xs[k] = rcx[ci] * 16 + 8
+                ys[k] = spawnY
+                zs[k] = rcz[ci] * 16 + 8
+                k++
+            }
+        }
+        val ids = if (Native.available) Native.biomeBatch(xs, ys, zs) else null
+        val layerStart = IntArray(layersN)
+        val layerEnd = IntArray(layersN)
+        val flatIdx = IntArray(total)
+        val flatW = DoubleArray(total)
+        var validLayers = 0
+        var sulfurLayers = 0
+        var off = 0
+        var idPos = 0
+        for (li in 0 until layersN) {
+            if (cancelled()) return null
+            layerStart[li] = off
+            var sulfurChunks = 0
+            for (ci in 0 until n) {
+                val id = ids?.getOrNull(idPos) ?: -1
+                idPos++
+                var w = 1.0
+                if (Native.available && id >= 0) {
+                    w = Native.bedrockWeight(id, hasSulfur)
+                    if (w <= 0.0) continue
+                }
+                var p = 1.0
+                if (hasSulfur && id == 187) {
+                    p = 0.4
+                    sulfurChunks++
+                }
+                flatIdx[off] = ci
+                flatW[off] = rarea[ci] * w * p
+                off++
+            }
+            layerEnd[li] = off
+            if (off > layerStart[li]) validLayers++
+            if (sulfurChunks > 0) sulfurLayers++
+        }
+        if (validLayers == 0) return null
+        val flat = FlatFarm(spawnYs, layerStart, layerEnd, flatIdx, flatW, validLayers, sulfurLayers)
+
+        val inner2 = inner.toDouble() * inner
+        val outer2 = outer.toDouble() * outer
+        fun eval(px: Int, py: Int, pz: Int): Pair<Double, Int> {
+            val playerCx = Math.floorDiv(px, 16)
+            val playerCz = Math.floorDiv(pz, 16)
+            var totalW = 0.0
+            var active = 0
+            for (li in 0 until layersN) {
+                val start = flat.layerStart[li]
+                val end = flat.layerEnd[li]
+                if (start == end) continue
+                val spawnY = flat.layerSpawnY[li]
+                val dy = (spawnY - py).toDouble()
+                val dy2 = dy * dy
+                var layerActive = false
+                for (q in start until end) {
+                    val ci = flat.idx[q]
+                    if (!chunkSimulated(playerCx, playerCz, rcx[ci], rcz[ci], state.simDistance)) continue
+                    val dx = rcx[ci] * 16.0 + 8.0 - px
+                    val dz = rcz[ci] * 16.0 + 8.0 - pz
+                    val d2 = dx * dx + dy2 + dz * dz
+                    if (d2 < inner2 || d2 > outer2) continue
+                    totalW += flat.weights[q]
+                    layerActive = true
+                }
+                if (layerActive) active++
+            }
+            return totalW to active
+        }
+
+        val span = min(64, outer)
+        val stepCoarse = 16
+        var bestX = bx
+        var bestZ = bz
+        var bestY = layersN.let { spawnYs[0] }
+        var bestActive = 0
+        var bestTotal = -1.0
+        for (li in 0 until layersN) {
+            val py = spawnYs[li]
+            var dz = -span
+            while (dz <= span) {
+                var dx = -span
+                while (dx <= span) {
+                    val (t, a) = eval(bx + dx, py, bz + dz)
+                    if (t > bestTotal + 1e-9) {
+                        bestTotal = t
+                        bestActive = a
+                        bestX = bx + dx
+                        bestY = py
+                        bestZ = bz + dz
+                    }
+                    dx += stepCoarse
+                }
+                dz += stepCoarse
+            }
+        }
+        if (bestTotal < 0.0) return null
+        val fine = 8
+        var sy = -24
+        while (sy <= 24) {
+            val py = bestY + sy
+            var sz = -fine
+            while (sz <= fine) {
+                var sx = -fine
+                while (sx <= fine) {
+                    val (t, a) = eval(bestX + sx, py, bestZ + sz)
+                    if (t > bestTotal + 1e-9) {
+                        bestTotal = t
+                        bestActive = a
+                        bestX += sx
+                        bestY = py
+                        bestZ += sz
+                    }
+                    sx += 2
+                }
+                sz += 2
+            }
+            sy += 4
+        }
+        return FarmCandidate(
+            rank = 0,
+            averageEfficiency = (bestTotal / layersN).roundToInt(),
+            layersTotal = layersN,
+            validLayers = validLayers,
+            activeLayers = bestActive,
+            sulfurLayers = sulfurLayers,
+            afkX = bestX,
+            afkY = bestY,
+            afkZ = bestZ,
+            farmCenterChunkX = Math.floorDiv(bx, 16),
+            farmCenterChunkZ = Math.floorDiv(bz, 16),
+            distance = hypot(
+                bx / 16.0 - state.startChunkX,
+                bz / 16.0 - state.startChunkZ
+            ).roundToInt()
+        )
     }
 
     /** 候选中心局部精修：64/16 → 8/2 → 2/1 逐级逼近，保证落点接近区块角点（1 格精度）。 */
