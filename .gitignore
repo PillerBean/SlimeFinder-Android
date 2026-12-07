@@ -29,6 +29,11 @@ _env_probe/downloads/
 **/jniLibs/**/*.so
 
 # 测试临时截图/导出
+_env_probe/cache_*.png
+_env_probe/farm_16384.png
+_env_probe/sort_*.png
+_env_probe/range_*.png
+_env_probe/gate_*.png
 _env_probe/start_*.png
 _env_probe/coarse_*.png
 _env_probe/alg_*.png

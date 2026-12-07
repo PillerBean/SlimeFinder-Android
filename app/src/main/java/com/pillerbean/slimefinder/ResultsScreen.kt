@@ -14,6 +14,11 @@ class ResultsScreen(
 ) : LinearLayout(context) {
 
     init {
+        buildUi()
+    }
+
+    private fun buildUi() {
+        removeAllViews()
         orientation = VERTICAL
         setBackgroundColor(C.BG)
 
@@ -26,18 +31,36 @@ class ResultsScreen(
         addView(scroll, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val count = if (isFarm) state.farmResults.size else state.patternResults.size
+        val farmSorted = if (isFarm && state.farmSortByDistance)
+            state.farmResults.withIndex().sortedBy { it.value.distance }
+        else state.farmResults.withIndex()
         val summary = context.card()
         val sumRow = context.row()
         sumRow.addView(context.tv(
-            if (isFarm) "共 $count 个候选（目标数量 ${state.farmTarget}）· 按平均效率排序"
+            if (isFarm) "共 $count 个候选（目标数量 ${state.farmTarget}）· " +
+                (if (state.farmSortByDistance) "按距离排序" else "按平均效率排序")
             else "共 $count 个窗口 · 按距离排序",
             11f, C.INK))
         val sp = View(context)
         sumRow.addView(sp, LinearLayout.LayoutParams(0, 1, 1f))
         if (isFarm) {
-            sumRow.addView(context.chip("按效率").apply { setChipSelected(this, true) })
+            val byEff = context.chip("按效率")
+            setChipSelected(byEff, !state.farmSortByDistance)
+            byEff.setOnClickListener {
+                if (state.farmSortByDistance) {
+                    state.farmSortByDistance = false
+                    buildUi()
+                }
+            }
+            sumRow.addView(byEff)
             val byDist = context.chip("按距离")
-            byDist.setOnClickListener { host.toast("P1 暂只支持按平均效率排序") }
+            setChipSelected(byDist, state.farmSortByDistance)
+            byDist.setOnClickListener {
+                if (!state.farmSortByDistance) {
+                    state.farmSortByDistance = true
+                    buildUi()
+                }
+            }
             sumRow.addView(byDist)
         }
         summary.addView(sumRow)
@@ -53,8 +76,8 @@ class ResultsScreen(
             empty.addView(context.helper("可以尝试扩大搜索范围、降低目标数量，或更换版本/模拟距离后重试。"))
             col.addView(empty, cardLayoutParams())
         } else if (isFarm) {
-            state.farmResults.forEachIndexed { i, c ->
-                val row = farmRow(context, i, c)
+            farmSorted.forEach { item ->
+                val row = farmRow(context, item.index, item.value)
                 animRows.add(row)
                 col.addView(row, cardLayoutParams())
             }

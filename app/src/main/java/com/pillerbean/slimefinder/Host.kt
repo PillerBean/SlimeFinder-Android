@@ -11,4 +11,5 @@ interface Host {
     fun showFarmOnMap(index: Int)
     fun showPatternOnMap(index: Int)
     fun toast(message: String)
+    fun openCacheManager()
 }

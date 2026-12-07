@@ -4,21 +4,25 @@ import android.content.Context
 import android.content.res.AssetFileDescriptor
 import android.system.Os
 import android.util.LruCache
+import java.io.Closeable
+import java.io.File
 import java.io.FileDescriptor
+import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.CRC32
 import java.util.zip.Inflater
 
 /**
- * 内置史莱姆缓存读取器（pack 格式见 tools/cachegen/pack_from_raw.py）：
- *   - assets/slimecache.pack 以 stored 方式入 APK，通过 AssetFileDescriptor + Os.pread 随机读；
+ * 内置/已构建史莱姆缓存读取器（pack 格式见 tools/cachegen/pack_from_raw.py）：
+ *   - assets/slimecache*.pack 以 stored 方式入 APK，或 filesDir/cache/slimecache_N.pack；
  *   - 512×512 区块瓦片 zlib 解压，LruCache 缓存；
  *   - 区块判定与种子/版本无关（全局位图）。
  */
 class SlimeWorld private constructor(
-    private val afd: AssetFileDescriptor,
+    private val closeable: Closeable,
     private val fd: FileDescriptor,
+    private val base: Long,
     val minCx: Int,
     val minCz: Int,
     val tilesX: Int,
@@ -27,68 +31,154 @@ class SlimeWorld private constructor(
     private val tileRawBytes: Int,
     private val offsets: LongArray,
     private val compSizes: IntArray
-) {
+) : Closeable {
+
     companion object {
-        private const val MAGIC = 0x534C4D46 // "SLMF"
         private const val PACK_ASSET = "slimecache.pack"
+
+        private val KNOWN = intArrayOf(
+            7, -8, -6, -7, 4, -6, 0, -5, -8, -4, 6, -4, 7, -3, -3, -2, 0, -2,
+            1, -2, -8, -1, -4, -1, -3, -1, -6, 0, -1, 0, 3, 0, 3, 1, -4, 2,
+            -7, 3, -8, 4, -6, 8, 4, 7, 6, 5, 8, -1, 0, 6
+        )
 
         fun open(context: Context): SlimeWorld? {
             return try {
-                val afd = context.assets.openFd(PACK_ASSET)
-                val fd = afd.fileDescriptor
-                val base = afd.startOffset
+                openFromAsset(context, PACK_ASSET)
+            } catch (t: Throwable) {
+                android.util.Log.e("SlimeFinder", "asset cache open failed", t)
+                null
+            }
+        }
+
+        fun openAsset(context: Context, assetName: String): SlimeWorld? {
+            return try {
+                openFromAsset(context, assetName)
+            } catch (t: Throwable) {
+                android.util.Log.e("SlimeFinder", "asset cache open failed: $assetName", t)
+                null
+            }
+        }
+
+        fun openFile(file: File): SlimeWorld? {
+            return try {
+                val fis = FileInputStream(file)
+                openFrom(null, fis.fd, 0L, fis)
+            } catch (t: Throwable) {
+                android.util.Log.e("SlimeFinder", "file cache open failed: ${file.name}", t)
+                null
+            }
+        }
+
+        private fun openFromAsset(context: Context, assetName: String): SlimeWorld? {
+            val afd = context.assets.openFd(assetName)
+            return try {
+                openFrom(null, afd.fileDescriptor, afd.startOffset, afd)
+            } catch (t: Throwable) {
+                afd.close()
+                throw t
+            }
+        }
+
+        private fun openFrom(context: Context?, fd: FileDescriptor, base: Long,
+                             closeable: Closeable): SlimeWorld? {
+            val header = ByteArray(36)
+            readFully(fd, base, header, 0, header.size)
+            val magic = String(header, 0, 4, Charsets.US_ASCII)
+            require(magic == "SLMF") { "cache pack bad magic: $magic" }
+            val bb = ByteBuffer.wrap(header, 4, header.size - 4).order(ByteOrder.LITTLE_ENDIAN)
+            val version = bb.int
+            require(version == 1) { "cache pack bad version: $version" }
+            val tileSize = bb.int
+            val minCx = bb.int
+            val minCz = bb.int
+            val tilesX = bb.int
+            val tilesZ = bb.int
+            val tileRaw = bb.int
+            bb.int // flags
+            val count = tilesX * tilesZ
+            val indexBytes = ByteArray(count * 16)
+            readFully(fd, base + 36, indexBytes, 0, indexBytes.size)
+            val ib = ByteBuffer.wrap(indexBytes).order(ByteOrder.LITTLE_ENDIAN)
+            val offsets = LongArray(count)
+            val compSizes = IntArray(count)
+            for (i in 0 until count) {
+                offsets[i] = ib.long
+                compSizes[i] = ib.int
+                ib.int // crc32 由 CacheManager 全量校验
+            }
+            val world = SlimeWorld(closeable, fd, base, minCx, minCz, tilesX, tilesZ, tileSize,
+                tileRaw, offsets, compSizes)
+            android.util.Log.i("SlimeFinder", "cache pack loaded: cx " + minCx + ".." +
+                (minCx + tilesX * tileSize - 1) + ", tiles=" + count +
+                (if (context != null) "" else " (file)"))
+            var okCount = 0
+            var i = 0
+            while (i < KNOWN.size) {
+                if (world.isSlime(KNOWN[i], KNOWN[i + 1])) okCount++
+                i += 2
+            }
+            var density = 0
+            for (cz in 0 until 64) for (cx in 0 until 64) if (world.isSlime(cx, cz)) density++
+            android.util.Log.i("SlimeFinder", "cache self-check: known=$okCount/" + (KNOWN.size / 2) +
+                ", density64=" + density)
+            return world
+        }
+
+        /** 全量校验 pack：魔数/版本/索引/每个瓦片 crc32。用于启动强制检查与构建后校验。 */
+        fun verifyPack(fd: FileDescriptor, base: Long, onProgress: ((Int) -> Unit)? = null): Boolean {
+            return try {
                 val header = ByteArray(36)
                 readFully(fd, base, header, 0, header.size)
-                val magic = String(header, 0, 4, Charsets.US_ASCII)
-                if (magic != "SLMF") {
-                    android.util.Log.e("SlimeFinder", "cache pack bad magic: $magic")
-                    afd.close(); return null
-                }
+                if (String(header, 0, 4, Charsets.US_ASCII) != "SLMF") return false
                 val bb = ByteBuffer.wrap(header, 4, header.size - 4).order(ByteOrder.LITTLE_ENDIAN)
-                val version = bb.int
-                if (version != 1) {
-                    android.util.Log.e("SlimeFinder", "cache pack bad version: $version")
-                    afd.close(); return null
-                }
+                if (bb.int != 1) return false
                 val tileSize = bb.int
                 val minCx = bb.int
                 val minCz = bb.int
                 val tilesX = bb.int
                 val tilesZ = bb.int
                 val tileRaw = bb.int
-                bb.int // flags
+                bb.int
+                if (tileSize <= 0 || tileRaw != tileSize * tileSize / 8) return false
                 val count = tilesX * tilesZ
+                if (count <= 0 || count > 262144) return false
                 val indexBytes = ByteArray(count * 16)
                 readFully(fd, base + 36, indexBytes, 0, indexBytes.size)
                 val ib = ByteBuffer.wrap(indexBytes).order(ByteOrder.LITTLE_ENDIAN)
-                val offsets = LongArray(count)
-                val compSizes = IntArray(count)
-                for (i in 0 until count) {
-                    offsets[i] = ib.long
-                    compSizes[i] = ib.int
-                    ib.int // crc32（运行期不做全量校验）
+                val inflater = Inflater()
+                val out = ByteArray(tileRaw)
+                try {
+                    for (i in 0 until count) {
+                        val off = ib.long
+                        val compSize = ib.int
+                        val crc = ib.int
+                        if (off < 0 || compSize <= 0 || compSize > 1 shl 20) return false
+                        val comp = ByteArray(compSize)
+                        readFully(fd, base + off, comp, 0, comp.size)
+                        inflater.reset()
+                        inflater.setInput(comp)
+                        var total = 0
+                        while (!inflater.finished() && total < out.size) {
+                            val n = inflater.inflate(out, total, out.size - total)
+                            if (n == 0 && inflater.needsInput()) break
+                            total += n
+                        }
+                        if (total != tileRaw) return false
+                        val actual = CRC32().apply { update(out) }.value.toInt()
+                        if (actual != crc) return false
+                        if (onProgress != null && (i and 31) == 0) {
+                            onProgress((i * 100 / count).coerceIn(0, 99))
+                        }
+                    }
+                } finally {
+                    inflater.end()
                 }
-                val world = SlimeWorld(afd, fd, minCx, minCz, tilesX, tilesZ, tileSize, tileRaw,
-                    offsets, compSizes)
-                android.util.Log.i("SlimeFinder", "cache pack loaded: cx " + minCx + ".." +
-                    (minCx + tilesX * tileSize - 1) + ", tiles=" + (tilesX * tilesZ))
-                // 自检：25 个已知史莱姆坐标 + 64×64 区域密度
-                val known = intArrayOf(7,-8, -6,-7, 4,-6, 0,-5, -8,-4, 6,-4, 7,-3, -3,-2, 0,-2,
-                    1,-2, -8,-1, -4,-1, -3,-1, -6,0, -1,0, 3,0, 3,1, -4,2, -7,3, -8,4, -6,8, 4,7, 6,5, 8,-1, 0,6)
-                var okCount = 0
-                var i = 0
-                while (i < known.size) {
-                    if (world.isSlime(known[i], known[i + 1])) okCount++
-                    i += 2
-                }
-                var density = 0
-                for (cz in 0 until 64) for (cx in 0 until 64) if (world.isSlime(cx, cz)) density++
-                android.util.Log.i("SlimeFinder", "cache self-check: known=$okCount/" + (known.size / 2) +
-                    ", density64=" + density)
-                world
+                onProgress?.invoke(100)
+                true
             } catch (t: Throwable) {
-                android.util.Log.e("SlimeFinder", "cache pack open failed", t)
-                null
+                android.util.Log.e("SlimeFinder", "verifyPack failed", t)
+                false
             }
         }
 
@@ -104,7 +194,6 @@ class SlimeWorld private constructor(
         }
     }
 
-    private val base = afd.startOffset
     private val tileCache = object : LruCache<Int, ByteArray>(96) {
         override fun sizeOf(key: Int, value: ByteArray): Int = 1
     }
@@ -112,7 +201,7 @@ class SlimeWorld private constructor(
     val maxCx: Int get() = minCx + tilesX * tileSize - 1
     val maxCz: Int get() = minCz + tilesZ * tileSize - 1
 
-    /** 内置缓存覆盖半径（区块，按对称范围显示，例如 ±1024）。 */
+    /** 缓存覆盖半径（区块，按对称范围显示，例如 ±1024）。 */
     val radiusChunks: Int get() = minOf(-minCx, maxCx + 1)
 
     fun contains(cx: Int, cz: Int): Boolean =
@@ -167,5 +256,12 @@ class SlimeWorld private constructor(
             if (isSlime(cx, cz)) n++
         }
         return n
+    }
+
+    override fun close() {
+        try {
+            closeable.close()
+        } catch (ignore: Throwable) {
+        }
     }
 }

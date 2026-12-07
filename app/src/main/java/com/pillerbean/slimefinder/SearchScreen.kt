@@ -161,9 +161,10 @@ class SearchScreen(
         rangeTitle.addView(sp2, LinearLayout.LayoutParams(0, 1, 1f))
         rangeTitle.addView(context.tv("内置覆盖 ±${RealData.world?.radiusChunks ?: 0} 区块", 9.5f, C.INK2))
         rangeCard.addView(rangeTitle)
+        val cacheRadius = RealData.world?.radiusChunks ?: 0
         val chips = context.row()
         chips.setPadding(0, context.dp(7), 0, 0)
-        val chipValues = listOf(256, 1024, 2048, 4096)
+        val chipValues = listOf(1024, 4096, 16384, 65536)
         val chipViews = ArrayList<TextView>()
         var customInput: EditText? = null
         fun select(r: Int) {
@@ -176,7 +177,15 @@ class SearchScreen(
             val chip = context.chip(v.toString())
             chip.layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, context.dp(28)).apply { marginEnd = context.dp(6) }
-            chip.setOnClickListener { select(v) }
+            if (v <= cacheRadius) {
+                chip.setOnClickListener { select(v) }
+            } else {
+                // 缓存不足以覆盖该档位：灰显且拒绝选中
+                chip.alpha = 0.35f
+                chip.setOnClickListener {
+                    host.toast("缓存不足：当前仅覆盖 ±$cacheRadius 区块，请先在“设置 → 缓存管理”构建 ±$v 缓存")
+                }
+            }
             chipViews.add(chip)
             chips.addView(chip)
         }
@@ -185,29 +194,43 @@ class SearchScreen(
             ViewGroup.LayoutParams.WRAP_CONTENT, context.dp(28))
         chips.addView(custom)
         rangeCard.addView(chips)
-        select(if (state.patternRange in chipValues) state.patternRange else 1024)
+        val enabledValues = chipValues.filter { it <= cacheRadius }
+        val defaultRange = if (state.patternRange in enabledValues) state.patternRange
+        else enabledValues.lastOrNull() ?: 0
+        select(defaultRange)
 
         val customRow = context.row()
         customRow.setPadding(0, context.dp(8), 0, 0)
-        customInput = context.editText("例如 8192", rangeRadius.toString(), numeric = true)
+        customInput = context.editText("例如 8192", if (defaultRange > 0) defaultRange.toString() else "1024", numeric = true)
         customInput.layoutParams = LinearLayout.LayoutParams(0, context.dp(34), 1f)
         customRow.addView(customInput)
         customRow.addView(context.tv(" 半径（区块）", 9.5f, C.INK2))
         customRow.visibility = View.GONE
         rangeCard.addView(customRow)
         custom.setOnClickListener {
+            if (cacheRadius <= 0) {
+                host.toast("缓存未就绪，请先构建缓存")
+                return@setOnClickListener
+            }
             customRow.visibility = if (customRow.visibility == View.GONE) View.VISIBLE else View.GONE
         }
         customInput!!.setOnFocusChangeListener { _, focused ->
             if (!focused) {
                 val v = customInput!!.text.toString().toIntOrNull() ?: return@setOnFocusChangeListener
-                rangeRadius = v.coerceIn(16, 65536)
+                val maxByCache = minOf(65536, cacheRadius).coerceAtLeast(16)
+                if (v > maxByCache) {
+                    host.toast("当前缓存仅覆盖 ±$cacheRadius 区块，自定义上限已限制为 $maxByCache")
+                }
+                rangeRadius = v.coerceIn(16, maxByCache)
+                customInput!!.setText(rangeRadius.toString())
                 state.patternRange = rangeRadius
                 state.farmRange = rangeRadius
                 chipViews.forEach { setChipSelected(it, false) }
                 setChipSelected(custom, true)
             }
         }
+        rangeCard.addView(context.helper(
+            "不会搜索超过距原点 65536 区块的正方形区域（即使起始点不在原点）；灰显档位表示当前缓存不足，需先在设置 → 缓存管理构建对应缓存。"))
 
         // 查询起始点（区块坐标）：只用于结果距离参考，不改变搜索范围
         val startRow = context.row()

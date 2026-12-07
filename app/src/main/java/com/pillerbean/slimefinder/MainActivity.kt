@@ -29,6 +29,9 @@ class MainActivity : Activity(), Host {
     private var toastView: View? = null
     private val toastHandler = Handler(Looper.getMainLooper())
     private var backCallback: Any? = null
+    private lateinit var cacheManager: CacheManager
+    private var cacheGate: View? = null
+    private var cacheGateDismissible = false
 
     companion object {
         const val SCREEN_SEARCH = 0
@@ -84,7 +87,7 @@ class MainActivity : Activity(), Host {
         }
 
         setContentView(root)
-        RealData.world = SlimeWorld.open(applicationContext)
+        cacheManager = CacheManager(applicationContext)
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
             window.insetsController?.setSystemBarsAppearance(
@@ -101,10 +104,49 @@ class MainActivity : Activity(), Host {
             } catch (ignore: Throwable) {
             }
         }
-        showSearch()
+        showCacheGate(false)
+    }
+
+    private fun showCacheGate(dismissible: Boolean) {
+        if (cacheGate != null) return
+        cacheGateDismissible = dismissible
+        bottomNav.visibility = View.GONE
+        content.removeAllViews()
+        val gate = CacheSetupScreen(this, cacheManager, dismissible,
+            onReady = { world ->
+                val g = cacheGate
+                cacheGate = null
+                if (g != null) content.removeAllViews()
+                RealData.world?.close()
+                RealData.world = world
+                bottomNav.visibility = View.VISIBLE
+                if (dismissible) {
+                    showScreen(SCREEN_SETTINGS)
+                    toast("缓存已切换：±${world.radiusChunks} 区块")
+                } else {
+                    showSearch()
+                }
+            },
+            onDismiss = {
+                val g = cacheGate
+                cacheGate = null
+                if (g != null) content.removeAllViews()
+                bottomNav.visibility = View.VISIBLE
+                if (dismissible) showScreen(SCREEN_SETTINGS) else finishAfterTransition()
+            })
+        cacheGate = gate
+        content.addView(gate, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    override fun openCacheManager() {
+        if (cacheGate != null) return
+        showCacheGate(true)
     }
 
     override fun onDestroy() {
+        RealData.world?.close()
+        RealData.world = null
         if (Build.VERSION.SDK_INT >= 33) {
             try {
                 val cb = backCallback
@@ -181,6 +223,18 @@ class MainActivity : Activity(), Host {
     }
 
     private fun handleBack() {
+        if (cacheGate != null) {
+            if (cacheGateDismissible) {
+                val g = cacheGate
+                cacheGate = null
+                if (g != null) content.removeAllViews()
+                bottomNav.visibility = View.VISIBLE
+                showScreen(SCREEN_SETTINGS)
+            } else {
+                finishAfterTransition()
+            }
+            return
+        }
         val p = progress
         if (p != null) {
             p.cancelFromBack()
