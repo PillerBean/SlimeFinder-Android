@@ -40,11 +40,10 @@ class SlimeMapView(context: Context) : View(context) {
         isAntiAlias = false
     }
     private val placeholderPaint = Paint()
-    private var dragging = false
     var onSelect: ((Int) -> Unit)? = null
     var onCoordinate: ((Int, Int) -> Unit)? = null
 
-    private var scalePxPerBlock = 0.55f
+    private var scalePxPerBlock = 1.0f
     private var centerX = 0f
     private var centerZ = 0f
     private var initialized = false
@@ -110,7 +109,6 @@ class SlimeMapView(context: Context) : View(context) {
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean = true
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
-            dragging = true
             centerX += dx / scalePxPerBlock
             centerZ += dy / scalePxPerBlock
             invalidate()
@@ -141,13 +139,13 @@ class SlimeMapView(context: Context) : View(context) {
         }
     })
 
-    private fun clampScale(v: Float): Float = v.coerceIn(0.2f, 8f)
+    private fun clampScale(v: Float): Float = v.coerceIn(0.8f, 8f)
 
     fun resetView() {
         val c = focusBlock()
         centerX = c.first.toFloat()
         centerZ = c.second.toFloat()
-        scalePxPerBlock = 0.55f
+        scalePxPerBlock = 1.0f
         invalidate()
     }
 
@@ -278,8 +276,7 @@ class SlimeMapView(context: Context) : View(context) {
         }
 
 
-        if (!dragging) {
-            // 选中候选：参照桌面视觉（蓝色双层圆环 + 环心红点 + 环带内史莱姆区块高亮）
+        // 选中候选：参照桌面视觉（蓝色双层圆环 + 环心红点 + 环带内史莱姆区块高亮）
             if (farmMode) {
                 val f = farms.getOrNull(selected)
                 if (f != null) {
@@ -370,7 +367,6 @@ class SlimeMapView(context: Context) : View(context) {
                 canvas.drawCircle(x, y, r, dotPaint)
                 canvas.drawCircle(x, y, r, dotStrokePaint)
             }
-        }
 
         drawAxisLabels(canvas, minBx, maxBx, minBz, maxBz)
     }
@@ -418,15 +414,7 @@ class SlimeMapView(context: Context) : View(context) {
     override fun onTouchEvent(event: MotionEvent): Boolean {
         scaleDetector.onTouchEvent(event)
         gestures.onTouchEvent(event)
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> performClick()
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (dragging) {
-                    dragging = false
-                    invalidate()
-                }
-            }
-        }
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) performClick()
         return true
     }
 }
@@ -529,6 +517,13 @@ class MapScreen(
         map.alpha = 1f
     }
 
+    private fun squareCardBg() = android.graphics.drawable.GradientDrawable().apply {
+        shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+        cornerRadius = 0f
+        setColor(C.WHITE)
+        setStroke(1, C.LINE)
+    }
+
     private fun cardBg() = android.graphics.drawable.GradientDrawable().apply {
         shape = android.graphics.drawable.GradientDrawable.RECTANGLE
         cornerRadius = 0f
@@ -550,26 +545,82 @@ class MapScreen(
 
     private fun updateBottomCard() {
         bottomCard.removeAllViews()
-        if (map.farmMode) {
-            val c = state.farmResults.getOrNull(state.selectedFarm) ?: state.farmResults.firstOrNull()
-            if (c == null) { bottomCard.visibility = View.GONE; return }
-            bottomCard.visibility = View.VISIBLE
-            bottomCard.addView(context.tv("候选 ${state.selectedFarm + 1} 号 · 农场平均效率 ${c.averageEfficiency} · 有效层 ${c.validLayers}/${c.layersTotal} · 硫黄层 ${c.sulfurLayers}",
-                11.5f, C.INK, bold = true))
-            bottomCard.addView(context.tv("建议挂机坐标 ${c.afkX} / ${c.afkY} / ${c.afkZ} · 农场中心区块 (${c.farmCenterChunkX}, ${c.farmCenterChunkZ}) · 模拟距离 ${state.simDistance}",
+        val farm = map.farmMode
+        val n = if (farm) state.farmResults.size else state.patternResults.size
+        if (n == 0) { bottomCard.visibility = View.GONE; return }
+        val idx = if (farm) state.selectedFarm.coerceIn(0, n - 1)
+        else state.selectedPattern.coerceIn(0, n - 1)
+        bottomCard.visibility = View.VISIBLE
+
+        // 候选切换行：‹ 候选 i / N ›（点按切换并自动居中到该候选）
+        val switchRow = context.row()
+        switchRow.addView(context.tv(
+            if (farm) "候选 ${idx + 1} / $n" else "窗口 ${idx + 1} / $n", 10f, C.INK2))
+        val spacer = View(context)
+        switchRow.addView(spacer, LinearLayout.LayoutParams(0, 1, 1f))
+        val prev = context.tv("‹", 18f, C.GREEN, bold = true)
+        prev.gravity = android.view.Gravity.CENTER
+        prev.background = squareCardBg()
+        prev.isClickable = true
+        prev.setOnClickListener { switchCandidate(-1) }
+        prev.layoutParams = LinearLayout.LayoutParams(context.dp(44), context.dp(32))
+        val next = context.tv("›", 18f, C.GREEN, bold = true)
+        next.gravity = android.view.Gravity.CENTER
+        next.background = squareCardBg()
+        next.isClickable = true
+        next.setOnClickListener { switchCandidate(1) }
+        next.layoutParams = LinearLayout.LayoutParams(context.dp(44), context.dp(32))
+        if (n <= 1) {
+            prev.alpha = 0.35f
+            next.alpha = 0.35f
+        }
+        switchRow.addView(prev)
+        switchRow.addView(LinearLayout(context).apply { setPadding(context.dp(4), 0, 0, 0) })
+        switchRow.addView(next)
+        bottomCard.addView(switchRow)
+
+        if (farm) {
+            val c = state.farmResults.getOrNull(idx) ?: return
+            bottomCard.addView(context.tv(
+                "农场平均效率 ${c.averageEfficiency} · 有效层 ${c.validLayers}/${c.layersTotal} · 硫黄层 ${c.sulfurLayers}",
+                11.5f, C.INK, bold = true).apply { setPadding(0, context.dp(2), 0, 0) })
+            bottomCard.addView(context.tv(
+                "建议挂机坐标 ${c.afkX} / ${c.afkY} / ${c.afkZ} · 农场中心区块 (${c.farmCenterChunkX}, ${c.farmCenterChunkZ}) · 模拟距离 ${state.simDistance}",
                 9.5f, C.INK2))
-            bottomCard.addView(context.tv("激活范围 24~${if (state.simDistance <= 4) 44 else 128} 格（受区块模拟 mask 限制）",
+            bottomCard.addView(context.tv(
+                "激活范围 24~${if (state.simDistance <= 4) 44 else 128} 格（受区块模拟 mask 限制）",
                 9f, C.INK2).apply { setPadding(0, context.dp(3), 0, 0) })
         } else {
-            val p = state.patternResults.getOrNull(state.selectedPattern) ?: state.patternResults.firstOrNull()
-            if (p == null) { bottomCard.visibility = View.GONE; return }
-            bottomCard.visibility = View.VISIBLE
-            bottomCard.addView(context.tv("窗口 ${p.minChunkX}..${p.maxChunkX} × ${p.minChunkZ}..${p.maxChunkZ}（区块）",
-                11.5f, C.INK, bold = true))
-            bottomCard.addView(context.tv("中心区块 (${p.centerBlockX / 16}, ${p.centerBlockZ / 16}) · 距离 ${p.distance} 区块 · 覆盖 ${p.coveragePercent}%",
+            val p = state.patternResults.getOrNull(idx) ?: return
+            bottomCard.addView(context.tv(
+                "窗口 ${p.minChunkX}..${p.maxChunkX} × ${p.minChunkZ}..${p.maxChunkZ}（区块）",
+                11.5f, C.INK, bold = true).apply { setPadding(0, context.dp(2), 0, 0) })
+            bottomCard.addView(context.tv(
+                "中心区块 (${p.centerBlockX / 16}, ${p.centerBlockZ / 16}) · 距离 ${p.distance} 区块 · 覆盖 ${p.coveragePercent}%",
                 9.5f, C.INK2))
         }
+        bottomCard.addView(context.tv("点红点或左右按钮切换候选；拖动可移动地图",
+            8.5f, C.INK3).apply { setPadding(0, context.dp(3), 0, 0) })
         bottomCard.alpha = 0f
         bottomCard.animate().alpha(1f).setDuration(130).start()
+    }
+
+    private fun switchCandidate(delta: Int) {
+        val farm = map.farmMode
+        val n = if (farm) state.farmResults.size else state.patternResults.size
+        if (n <= 1) return
+        if (farm) {
+            state.selectedFarm = ((state.selectedFarm + delta) % n + n) % n
+            map.selected = state.selectedFarm
+            val c = state.farmResults[state.selectedFarm]
+            map.focusOn(c.afkX, c.afkZ)
+        } else {
+            state.selectedPattern = ((state.selectedPattern + delta) % n + n) % n
+            map.selected = state.selectedPattern
+            val p = state.patternResults[state.selectedPattern]
+            map.focusOn(p.centerBlockX, p.centerBlockZ)
+        }
+        updateBottomCard()
+        map.invalidate()
     }
 }
