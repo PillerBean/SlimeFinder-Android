@@ -11,8 +11,9 @@ import android.widget.TextView
 /**
  * 启动缓存门禁 / 缓存管理页：
  *  - 启动时强制校验内部缓存，校验通过前不进入主界面；
- *  - 玩家选择档位（1024/4096/16384/65536，未内置缓存包的档位灰显）构建/修补缓存；
- *  - 从设置进入（canDismiss=true）时可切换已构建档位。
+ *  - 玩家可在启动时直接选择档位：1024/4096 为内置包（即时），
+ *    16384/65536 由设备端 MT19937 本地生成（耗时/存储随档位增大，存储不足则灰显）；
+ *  - 构建更大的缓存会提升可选搜索档位。
  */
 class CacheSetupScreen(
     context: Context,
@@ -50,8 +51,7 @@ class CacheSetupScreen(
         bar.addView(title)
         val sp = View(context)
         bar.addView(sp, LinearLayout.LayoutParams(0, 1, 1f))
-        val badge = context.badge("强制校验", C.GREEN, C.GREEN_SOFT)
-        bar.addView(badge)
+        bar.addView(context.badge("强制校验", C.GREEN, C.GREEN_SOFT))
         addView(bar)
 
         val (scroll, col) = context.scrollColumn()
@@ -77,28 +77,35 @@ class CacheSetupScreen(
 
         val tierCard = context.card()
         tierCard.addView(context.tv("选择缓存档位", 13f, C.INK, bold = true))
-        tierCard.addView(context.helper("首次使用需要先构建缓存；启动时会全量校验 CRC，校验通过前不能使用。构建会复制 APK 内置缓存包到应用内部存储。"))
+        tierCard.addView(context.helper(
+            "启动时先校验缓存才能使用。±1024/±4096 由 APK 内置包即时构建；" +
+                "±16384/±65536 由设备本地生成（耗时和存储随档位增大），构建成功后会解锁对应搜索档位。"))
         manager.tiers().forEach { t ->
-            val btn = context.outlineButton("") { if (t.available) selectTier(t.radius) }
+            val btn = context.outlineButton("") { }
             btn.layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, context.dp(40)).apply {
+                ViewGroup.LayoutParams.MATCH_PARENT, context.dp(42)).apply {
                 topMargin = context.dp(7)
             }
             btn.text = tierLabel(t)
-            btn.isEnabled = t.available
-            if (!t.available) {
-                btn.alpha = 0.35f
-                btn.setOnClickListener {
+            val can = manager.canBuild(t.radius)
+            btn.isEnabled = can && !verifying
+            if (!can) btn.alpha = 0.35f
+            btn.setOnClickListener {
+                if (verifying) return@setOnClickListener
+                if (!manager.canBuild(t.radius)) {
                     android.widget.Toast.makeText(context,
-                        "±${t.radius} 缓存包未内置（约 ${if (t.radius >= 65536) "1 GiB" else "较大"}），该档位暂不可构建",
-                        android.widget.Toast.LENGTH_SHORT).show()
+                        "内部存储不足，无法生成 ±${t.radius} 缓存（约需 ${t.estimatedBytes / 1048576} MB）",
+                        android.widget.Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
                 }
+                selectTier(t.radius)
             }
             tierButtons[t.radius] = btn
             tierCard.addView(btn)
         }
-        tierCard.addView(context.helper("±65536 缓存约 1 GiB，当前版本未内置对应缓存包，档位按钮灰显并拒绝选中。"))
-        tierCard.addView(context.helper("同一时间只保留一个档位缓存文件（节省内部存储）；切换档位会重新构建。"))
+        val freeMb = try { manager.cacheDir.usableSpace / 1048576 } catch (t: Throwable) { 0 }
+        tierCard.addView(context.helper("内部存储可用约 $freeMb MB。±16384 约需 5–10 分钟 / 70 MB；±65536 约 1.1 GB / 1.5–2.5 小时（耗时随设备差异较大），建议仅在存储充足时选择。"))
+        tierCard.addView(context.helper("同一时间只保留一个档位缓存文件；切换档位会重新构建。"))
         col.addView(tierCard, cardLayoutParams())
 
         buildButton = context.primaryButton("构建并启用所选档位") { buildSelected() }
@@ -111,20 +118,19 @@ class CacheSetupScreen(
         col.addView(buildButton)
         col.addView(context.endHint())
 
-        // 默认选中：已激活档位（若可用），否则第一个可构建档位
+        // 默认：已激活档位；否则推荐 ±4096（内置、速度快）
         val active = manager.activeTier()
-        selectedTier = if (active > 0) active
-        else manager.tiers().filter { it.available }.maxByOrNull { it.radius }?.radius ?: 0
+        selectedTier = if (active > 0 && manager.canBuild(active)) active
+        else if (manager.canBuild(CacheManager.TIER_4096)) CacheManager.TIER_4096
+        else manager.tiers().firstOrNull { manager.canBuild(it.radius) }?.radius ?: 0
         refreshTierButtons()
-
         checkOnStart()
     }
 
     private fun tierLabel(t: CacheManager.Tier): String {
-        val current = if (t.radius == validActiveTier) " · 当前" else ""
-        val state = if (t.available) (if (t.radius == manager.activeTier() &&
-                    manager.packFile(t.radius).exists()) " · 已构建" else " · 可构建") else " · 未内置"
-        return "${t.label} · ${t.sizeText}$state$current"
+        val built = manager.packFile(t.radius).exists() && t.radius == validActiveTier
+        val current = if (built) " · 当前" else if (manager.packFile(t.radius).exists()) " · 已构建" else ""
+        return "${t.label} · ${t.sizeText} · ${t.note}$current"
     }
 
     private fun selectTier(radius: Int) {
@@ -134,22 +140,28 @@ class CacheSetupScreen(
     }
 
     private fun refreshTierButtons() {
-        val can = !verifying && selectedTier > 0 &&
-            manager.tiers().firstOrNull { it.radius == selectedTier }?.available == true
         tierButtons.forEach { (radius, btn) ->
             val t = manager.tier(radius)
             btn.text = tierLabel(t)
-            btn.isEnabled = t.available && !verifying
+            val can = manager.canBuild(radius)
+            btn.isEnabled = can && !verifying
             btn.alpha = when {
-                !t.available -> 0.35f
+                !can -> 0.3f
                 radius == selectedTier -> 1f
-                else -> 0.75f
+                else -> 0.72f
             }
-            btn.background = outlineBg(if (radius == selectedTier) C.GREEN else C.LINE)
+            btn.background = if (radius == selectedTier) outlineBg(C.GREEN) else outlineBg(C.LINE)
             btn.setTextColor(if (radius == selectedTier) C.GREEN else C.INK)
         }
+        val sel = manager.tiers().firstOrNull { it.radius == selectedTier }
+        val can = sel != null && !verifying && manager.canBuild(selectedTier)
         buildButton.isEnabled = can
         buildButton.alpha = if (can) 1f else 0.45f
+        buildButton.text = when {
+            sel == null -> "构建并启用所选档位"
+            sel.hasAsset -> "构建并启用 ${sel.label} 缓存"
+            else -> "生成并启用 ${sel.label} 缓存（${sel.note}）"
+        }
     }
 
     private fun outlineBg(color: Int) = android.graphics.drawable.GradientDrawable().apply {
@@ -189,7 +201,6 @@ class CacheSetupScreen(
                     setBusy(false, "当前缓存 ±$tier 区块已就绪（CRC 全量校验通过）")
                     refreshTierButtons()
                     if (!canDismiss) {
-                        // 启动门禁：校验通过后直接进入
                         onReady(world)
                     }
                 } else {
@@ -197,9 +208,8 @@ class CacheSetupScreen(
                     progressBar.progress = 0
                     progressText.text = ""
                     val why = if (tier > 0) "当前缓存校验失败（不完整或已损坏），请重新构建/修补。" else
-                        "首次使用尚未构建缓存。"
+                        "首次使用尚未构建缓存：请选择档位并构建。"
                     setBusy(false, why)
-                    refreshTierButtons()
                 }
             }
         }.start()
@@ -208,23 +218,50 @@ class CacheSetupScreen(
     private fun buildSelected() {
         val radius = selectedTier
         if (radius <= 0) return
-        setBusy(true, "正在构建 ±$radius 缓存…")
+        val t = manager.tier(radius)
+        if (!t.hasAsset) {
+            val freeMb = try { manager.cacheDir.usableSpace / 1048576 } catch (e: Throwable) { 0 }
+            android.app.AlertDialog.Builder(context)
+                .setTitle("生成 ±${t.radius} 缓存？")
+                .setMessage("该档位需要设备本地生成：预计耗时 ${t.note}，占用约 ${t.estimatedBytes / 1048576} MB，生成期间请保持屏幕开启并不要退出应用。\n\n当前内部存储可用约 $freeMb MB。")
+                .setPositiveButton("开始生成") { _, _ -> startBuild(radius) }
+                .setNegativeButton("取消", null)
+                .show()
+            return
+        }
+        startBuild(radius)
+    }
+
+    private fun startBuild(radius: Int) {
+        val t = manager.tier(radius)
+        if (!t.hasAsset) {
+            try {
+                (context as? android.app.Activity)?.window?.addFlags(
+                    android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } catch (ignore: Throwable) {
+            }
+        }
+        setBusy(true, if (t.hasAsset) "正在构建 ±$radius 缓存…" else "正在生成 ±$radius 缓存（预计 ${t.note}）…")
         progressBar.progress = 0
         progressText.text = "0%"
         Thread {
             val world = manager.build(radius) { p ->
                 post {
                     progressBar.progress = p
-                    progressText.text = "构建中 $p%"
+                    progressText.text = (if (t.hasAsset) "构建中 " else "生成中 ") + "$p%"
                 }
             }
             post {
+                try {
+                    (context as? android.app.Activity)?.window?.clearFlags(
+                        android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } catch (ignore: Throwable) {
+                }
                 if (world != null) {
                     validActiveTier = radius
                     progressBar.progress = 100
-                    progressText.text = "构建完成 · ±$radius 区块"
+                    progressText.text = "完成 · ±$radius 区块"
                     setBusy(false, "缓存构建完成并已启用（CRC 全量校验通过）")
-                    refreshTierButtons()
                     onReady(world)
                 } else {
                     progressBar.progress = 0

@@ -4,6 +4,7 @@ include $(CLEAR_VARS)
 LOCAL_MODULE := slimecore
 LOCAL_SRC_FILES := \
     jni_biome.cpp \
+    jni_cachegen.cpp \
     cubiomes-bedrock/generator.c \
     cubiomes-bedrock/layers.c \
     cubiomes-bedrock/biomenoise.c \
