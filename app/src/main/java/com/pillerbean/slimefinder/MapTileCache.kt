@@ -22,8 +22,12 @@ class MapTileCache(private val world: SlimeWorld?, seed: Long, versionLabel: Str
         const val CELLS = 128
         const val MIN_PX_PER_BLOCK_FOR_1TO1 = 4.0
 
-        fun detailForScale(pxPerBlock: Float): Int =
-            if (pxPerBlock >= MIN_PX_PER_BLOCK_FOR_1TO1) 1 else 4
+        /** 双精度档 + 远缩放粗档（保证缩小后瓦片数量可控）：4px+ -> 1:1，0.3px+ -> 1:4，更远 -> 1:16。 */
+        fun detailForScale(pxPerBlock: Float): Int = when {
+            pxPerBlock >= MIN_PX_PER_BLOCK_FOR_1TO1 -> 1
+            pxPerBlock >= 0.3f -> 4
+            else -> 16
+        }
     }
 
     private val cache = object : LruCache<Long, Bitmap>(256) {
@@ -100,9 +104,13 @@ class MapTileCache(private val world: SlimeWorld?, seed: Long, versionLabel: Str
                 val t = (iz * cellsPerChunk).toFloat()
                 val r = l + cellsPerChunk
                 val b = t + cellsPerChunk
-                canvas.drawRect(l + 0.5f, t + 0.5f, r - 0.5f, b - 0.5f, border)
-                // 先描边再填充：描边在方块外沿，填充保留中心亮色
-                canvas.drawRect(l + 1f, t + 1f, r - 1f, b - 1f, fill)
+                if (cellsPerChunk <= 1) {
+                    // 远缩放：1 像素≈1 区块，直接铺满亮色即可
+                    canvas.drawRect(l, t, r, b, fill)
+                } else {
+                    canvas.drawRect(l + 0.5f, t + 0.5f, r - 0.5f, b - 0.5f, border)
+                    canvas.drawRect(l + 1f, t + 1f, r - 1f, b - 1f, fill)
+                }
             }
         }
         return bmp

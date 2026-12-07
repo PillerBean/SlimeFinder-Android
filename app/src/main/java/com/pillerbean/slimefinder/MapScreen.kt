@@ -66,9 +66,42 @@ class SlimeMapView(context: Context) : View(context) {
         strokeWidth = context.dp(1).toFloat()
         pathEffect = DashPathEffect(floatArrayOf(context.dp(4).toFloat(), context.dp(3).toFloat()), 0f)
     }
-    private val crossPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val ringMainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = C.INK
+        color = Color.rgb(26, 96, 196)
+        strokeWidth = context.dp(2.2f).toFloat()
+    }
+    private val ringLightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.rgb(150, 200, 255)
+        strokeWidth = context.dp(0.8f).toFloat()
+    }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(190, 206, 74, 66)
+    }
+    private val dotStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.argb(150, 255, 255, 255)
+        strokeWidth = context.dp(0.9f).toFloat()
+    }
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(84, 255, 255, 255)
+    }
+    private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.argb(220, 64, 255, 170)
+        strokeWidth = context.dp(1.3f).toFloat()
+    }
+    private val axisTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(210, 255, 255, 255)
+        textSize = context.sp(9f)
+        setShadowLayer(context.dp(2f).toFloat(), 0f, context.dp(1f).toFloat(), 0x99000000.toInt())
+    }
+    private val axisTickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.argb(180, 255, 255, 255)
         strokeWidth = 1f
     }
     private val path = Path()
@@ -108,7 +141,7 @@ class SlimeMapView(context: Context) : View(context) {
         }
     })
 
-    private fun clampScale(v: Float): Float = v.coerceIn(0.5f, 8f)
+    private fun clampScale(v: Float): Float = v.coerceIn(0.2f, 8f)
 
     fun resetView() {
         val c = focusBlock()
@@ -246,60 +279,138 @@ class SlimeMapView(context: Context) : View(context) {
 
 
         if (!dragging) {
-        // 选中候选的激活范围（农场：24..R 圆环；图案：窗口矩形）
-        if (farmMode) {
-            val f = farms.getOrNull(selected)
-            if (f != null) {
-                val outer = if (simDistance <= 4) 44 else 128
-                val cx = screenX(f.afkX.toFloat())
-                val cy = screenY(f.afkZ.toFloat())
-                val rOut = outer * scalePxPerBlock
-                val rIn = 24 * scalePxPerBlock
-                path.reset()
-                path.addCircle(cx, cy, rOut, Path.Direction.CW)
-                canvas.drawPath(path, ringPaint)
-                if (rIn > 3f) {
-                    path.reset()
-                    path.addCircle(cx, cy, rIn, Path.Direction.CW)
-                    canvas.drawPath(path, ringPaint)
+            // 选中候选：参照桌面视觉（蓝色双层圆环 + 环心红点 + 环带内史莱姆区块高亮）
+            if (farmMode) {
+                val f = farms.getOrNull(selected)
+                if (f != null) {
+                    val outerR = if (simDistance <= 4) 44.0 else 128.0
+                    val baseY = if (versionIndex <= BEDROCK_VERSIONS.indexOf("1.18")) -64 else 0
+                    val h = (f.afkY - baseY).coerceAtLeast(0).toDouble()
+                    val I = 24.0
+                    val outerGround = Math.sqrt(Math.max(0.0, outerR * outerR - h * h))
+                    val innerGround = if (h >= I) 0.0 else Math.sqrt(Math.max(0.0, I * I - h * h))
+                    val ctrX = screenX(f.afkX.toFloat())
+                    val ctrY = screenY(f.afkZ.toFloat())
+                    val outPx = (outerGround * scalePxPerBlock).toFloat()
+                    val inPx = (innerGround * scalePxPerBlock).toFloat()
+                    if (outPx > 2f && outPx < 20000f) {
+                        canvas.drawCircle(ctrX, ctrY, outPx, ringMainPaint)
+                        if (outPx > 4f) {
+                            canvas.drawCircle(ctrX, ctrY, outPx - context.dp(0.8f), ringLightPaint)
+                        }
+                    }
+                    if (inPx > 2f && inPx < outPx) {
+                        canvas.drawCircle(ctrX, ctrY, inPx, ringMainPaint)
+                        if (inPx > 4f) {
+                            canvas.drawCircle(ctrX, ctrY, inPx - context.dp(0.7f), ringLightPaint)
+                        }
+                    }
+                    // 环带内的史莱姆区块：桌面同款绿色描边高亮
+                    val w = world
+                    if (outerGround > 0.5 && w != null) {
+                        val bound = Math.ceil(outerGround).toInt() + 16
+                        val c0x = Math.floorDiv(f.afkX - bound, 16) - 1
+                        val c1x = Math.floorDiv(f.afkX + bound, 16) + 1
+                        val c0z = Math.floorDiv(f.afkZ - bound, 16) - 1
+                        val c1z = Math.floorDiv(f.afkZ + bound, 16) + 1
+                        val in2 = innerGround * innerGround
+                        val out2 = outerGround * outerGround
+                        for (cz in c0z..c1z) {
+                            for (cx in c0x..c1x) {
+                                if (!w.contains(cx, cz) || !w.isSlime(cx, cz)) continue
+                                val bx = cx * 16.0
+                                val bz = cz * 16.0
+                                val nx = Math.max(bx, Math.min(f.afkX.toDouble(), bx + 16.0))
+                                val nz = Math.max(bz, Math.min(f.afkZ.toDouble(), bz + 16.0))
+                                val d2min = (nx - f.afkX) * (nx - f.afkX) + (nz - f.afkZ) * (nz - f.afkZ)
+                                val fx = if (Math.abs(bx - f.afkX) > Math.abs(bx + 16.0 - f.afkX)) bx else bx + 16.0
+                                val fz = if (Math.abs(bz - f.afkZ) > Math.abs(bz + 16.0 - f.afkZ)) bz else bz + 16.0
+                                val d2max = (fx - f.afkX) * (fx - f.afkX) + (fz - f.afkZ) * (fz - f.afkZ)
+                                if (d2min > out2 || d2max < in2) continue
+                                rect.set(
+                                    screenX(bx.toFloat()), screenY(bz.toFloat()),
+                                    screenX((bx + 16.0).toFloat()), screenY((bz + 16.0).toFloat()))
+                                rect.inset(context.dp(1f).toFloat(), context.dp(1f).toFloat())
+                                canvas.drawRect(rect, highlightPaint)
+                            }
+                        }
+                    }
+                    // 环心：白色柔光 + 红点 + 白描边
+                    canvas.drawCircle(ctrX, ctrY, context.dp(8f).toFloat(), glowPaint)
+                    canvas.drawCircle(ctrX, ctrY, context.dp(4.6f).toFloat(), dotPaint)
+                    canvas.drawCircle(ctrX, ctrY, context.dp(4.6f).toFloat(), dotStrokePaint)
+                }
+            } else {
+                val p = patterns.getOrNull(selected)
+                if (p != null) {
+                    rect.set(
+                        screenX((p.minChunkX * 16).toFloat()), screenY((p.minChunkZ * 16).toFloat()),
+                        screenX(((p.maxChunkX + 1) * 16).toFloat()), screenY(((p.maxChunkZ + 1) * 16).toFloat()))
+                    canvas.drawRect(rect, ringMainPaint)
+                    rect.inset(context.dp(0.8f).toFloat(), context.dp(0.8f).toFloat())
+                    canvas.drawRect(rect, ringLightPaint)
                 }
             }
-        } else {
-            val p = patterns.getOrNull(selected)
-            if (p != null) {
-                rect.set(
-                    screenX((p.minChunkX * 16).toFloat()), screenY((p.minChunkZ * 16).toFloat()),
-                    screenX(((p.maxChunkX + 1) * 16).toFloat()), screenY(((p.maxChunkZ + 1) * 16).toFloat()))
-                canvas.drawRect(rect, ringPaint)
+
+            // 其余候选：桌面样式小红点（不画序号/方块，避免遮挡地图）
+            val n = if (farmMode) farms.size else patterns.size
+            for (i in 0 until min(n, 60)) {
+                if (i == selected) continue
+                val bx: Float
+                val bz: Float
+                if (farmMode) {
+                    bx = farms[i].afkX.toFloat(); bz = farms[i].afkZ.toFloat()
+                } else {
+                    bx = patterns[i].centerBlockX.toFloat(); bz = patterns[i].centerBlockZ.toFloat()
+                }
+                val x = screenX(bx)
+                val y = screenY(bz)
+                if (x < -20 || x > width + 20 || y < -20 || y > height + 20) continue
+                val r = context.dp(3.4f).toFloat()
+                canvas.drawCircle(x, y, r, dotPaint)
+                canvas.drawCircle(x, y, r, dotStrokePaint)
             }
         }
 
-        // 候选标记
-        val n = if (farmMode) farms.size else patterns.size
-        for (i in 0 until min(n, 60)) {
-            val (bx, bz) = if (farmMode) {
-                farms[i].afkX.toFloat() to farms[i].afkZ.toFloat()
+        drawAxisLabels(canvas, minBx, maxBx, minBz, maxBz)
+    }
+
+    /** 地图边缘坐标刻度（桌面 drawAxisLabels 同款：上边 X、左边 Z，步长 1/2/5×10^n）。 */
+    private fun drawAxisLabels(canvas: Canvas, minBx: Float, maxBx: Float, minBz: Float, maxBz: Float) {
+        val targetPx = context.dp(90).toDouble()
+        var step = Math.pow(10.0, Math.floor(Math.log10(Math.max(1.0, targetPx / scalePxPerBlock))))
+        for (k in doubleArrayOf(1.0, 2.0, 5.0, 10.0)) {
+            if (step * k * scalePxPerBlock >= context.dp(70)) {
+                step *= k
+                break
+            }
+        }
+        val labelOf = { v: Double ->
+            if (step >= 1000.0) {
+                var s = String.format(java.util.Locale.US, "%.4g", v / 1000.0)
+                if (s.contains('.')) s = s.trimEnd('0').trimEnd('.')
+                s + "k"
             } else {
-                patterns[i].centerBlockX.toFloat() to patterns[i].centerBlockZ.toFloat()
+                v.toLong().toString()
             }
-            val x = screenX(bx)
-            val y = screenY(bz)
-            if (x < -30 || x > width + 30 || y < -30 || y > height + 30) continue
-            val size = if (i == selected) context.dp(22).toFloat() else context.dp(18).toFloat()
-            markerPaint.color = if (i == selected) C.GREEN_DARK else C.GREEN
-            canvas.drawRect(x - size / 2, y - size / 2, x + size / 2, y + size / 2, markerPaint)
-            val label = (i + 1).toString()
-            canvas.drawText(label, x, y + markerText.textSize / 3f, markerText)
         }
-
-        // 中心十字准星
-        val cx = width / 2f
-        val cy = height / 2f
-        canvas.drawCircle(cx, cy, context.dp(8).toFloat(), crossPaint)
-        canvas.drawLine(cx - context.dp(16), cy, cx - context.dp(10), cy, crossPaint)
-        canvas.drawLine(cx + context.dp(10), cy, cx + context.dp(16), cy, crossPaint)
-        canvas.drawLine(cx, cy - context.dp(16), cx, cy - context.dp(10), crossPaint)
-        canvas.drawLine(cx, cy + context.dp(10), cx, cy + context.dp(16), crossPaint)
+        var x = Math.floor(minBx / step) * step
+        while (x <= maxBx) {
+            val px = screenX(x.toFloat())
+            if (px >= 2f && px <= width - 2f) {
+                canvas.drawLine(px, 0f, px, context.dp(5f).toFloat(), axisTickPaint)
+                canvas.drawText(labelOf(x), px + context.dp(3f), context.dp(14f).toFloat(), axisTextPaint)
+            }
+            x += step
+        }
+        var z = Math.floor(minBz / step) * step
+        while (z <= maxBz) {
+            val py = screenY(z.toFloat())
+            if (py >= context.dp(12f) && py <= height - 2f) {
+                canvas.drawLine(0f, py, context.dp(5f).toFloat(), py, axisTickPaint)
+                canvas.drawText(labelOf(z), context.dp(7f).toFloat(), py - context.dp(2f), axisTextPaint)
+            }
+            z += step
         }
     }
 
@@ -359,31 +470,41 @@ class MapScreen(
         frame.addView(map, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
-        // 顶部悬浮卡：图例 + 缩放
-        val top = LinearLayout(context)
-        top.orientation = LinearLayout.HORIZONTAL
-        top.gravity = android.view.Gravity.CENTER_VERTICAL
-        top.background = cardBg()
-        top.setPadding(context.dp(10), context.dp(6), context.dp(10), context.dp(6))
-        top.addView(legendItem(context, C.SLIME, "史莱姆"))
-        top.addView(legendItem(context, 0xFF8FB27A.toInt(), "群系"))
-        val sp = View(context)
-        top.addView(sp, LinearLayout.LayoutParams(0, 1, 1f))
+        // 顶部悬浮卡：左侧图例、右侧缩放（两块独立，边缘 X 轴刻度可见）
+        val legend = LinearLayout(context)
+        legend.orientation = LinearLayout.HORIZONTAL
+        legend.gravity = android.view.Gravity.CENTER_VERTICAL
+        legend.background = cardBg()
+        legend.setPadding(context.dp(10), context.dp(6), context.dp(10), context.dp(6))
+        legend.addView(legendItem(context, C.SLIME, "史莱姆"))
+        legend.addView(legendItem(context, 0xFF8FB27A.toInt(), "群系"))
+        val legendLp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT)
+        legendLp.setMargins(context.dp(8), context.dp(8), 0, 0)
+        legendLp.gravity = android.view.Gravity.TOP or android.view.Gravity.START
+        frame.addView(legend, legendLp)
+
+        val zoomGroup = LinearLayout(context)
+        zoomGroup.orientation = LinearLayout.HORIZONTAL
+        zoomGroup.gravity = android.view.Gravity.CENTER_VERTICAL
+        zoomGroup.background = cardBg()
+        zoomGroup.setPadding(context.dp(6), context.dp(6), context.dp(6), context.dp(6))
         val zoomOut = context.iconButton("−") { map.zoomBy(0.7f) }
         zoomOut.layoutParams = LinearLayout.LayoutParams(context.dp(26), context.dp(26))
         val zoomIn = context.iconButton("+") { map.zoomBy(1.4f) }
         zoomIn.layoutParams = LinearLayout.LayoutParams(context.dp(26), context.dp(26))
         val reset = context.iconButton("⌂") { map.resetView() }
         reset.layoutParams = LinearLayout.LayoutParams(context.dp(26), context.dp(26))
-        top.addView(zoomOut)
-        top.addView(LinearLayout(context).apply { setPadding(context.dp(3), 0, 0, 0) })
-        top.addView(zoomIn)
-        top.addView(LinearLayout(context).apply { setPadding(context.dp(3), 0, 0, 0) })
-        top.addView(reset)
-        val topLp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
-        topLp.setMargins(context.dp(8), context.dp(8), context.dp(8), 0)
-        topLp.gravity = android.view.Gravity.TOP
-        frame.addView(top, topLp)
+        zoomGroup.addView(zoomOut)
+        zoomGroup.addView(LinearLayout(context).apply { setPadding(context.dp(3), 0, 0, 0) })
+        zoomGroup.addView(zoomIn)
+        zoomGroup.addView(LinearLayout(context).apply { setPadding(context.dp(3), 0, 0, 0) })
+        zoomGroup.addView(reset)
+        val zoomLp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT)
+        zoomLp.setMargins(0, context.dp(8), context.dp(8), 0)
+        zoomLp.gravity = android.view.Gravity.TOP or android.view.Gravity.END
+        frame.addView(zoomGroup, zoomLp)
 
         // 底部悬浮详情卡
         bottomCard.orientation = LinearLayout.VERTICAL
