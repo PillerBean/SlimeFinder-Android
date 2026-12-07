@@ -113,7 +113,8 @@ class CacheSetupScreen(
 
         // 默认选中：已激活档位（若可用），否则第一个可构建档位
         val active = manager.activeTier()
-        selectedTier = if (active > 0) active else manager.tiers().firstOrNull { it.available }?.radius ?: 0
+        selectedTier = if (active > 0) active
+        else manager.tiers().filter { it.available }.maxByOrNull { it.radius }?.radius ?: 0
         refreshTierButtons()
 
         checkOnStart()
