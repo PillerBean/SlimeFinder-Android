@@ -293,7 +293,7 @@ class MainActivity : Activity(), Host {
                     runOnUiThread { overlay.updateProgress(st, sp, f, scanned, detail) }
                 }
                 if (state.lastSearchWasFarm) {
-                    val list = RealSearch.farmSearch(world, state, onProgress, cancelled)
+                    val list = RealSearch.farmSearch(world, state, onProgress, cancelled, this@MainActivity)
                     android.util.Log.i("SlimeFinder", "farm results=" + list.size)
                     runOnUiThread { finishSearch(overlay, list.isEmpty(), list, t0, lastScanned) }
                 } else {

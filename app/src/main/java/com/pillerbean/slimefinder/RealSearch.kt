@@ -1,5 +1,7 @@
 package com.pillerbean.slimefinder
 
+import android.content.Context
+
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -13,6 +15,13 @@ object RealSearch {
     private data class RingChunk(val cx: Int, val cz: Int, val area: Double)
 
     private data class FarmLayer(val spawnY: Int, val chunks: ArrayList<Pair<Int, Double>>)
+
+    private data class PrescanSeed(val cx: Int, val cz: Int, val count: Int)
+    private data class RefinedSeed(val cx: Int, val cz: Int, val bx: Int, val bz: Int, val blocks: Int)
+
+    private val prescanAssetCache = HashMap<Int, List<PrescanSeed>>()
+    private var subKernelKey = -1
+    private var subKernel: IntArray? = null
 
     // ---------------- 图案搜索 ----------------
 
@@ -157,7 +166,7 @@ object RealSearch {
     }
 
     fun farmSearch(world: SlimeWorld, state: AppState, progress: Progress,
-                   cancelled: () -> Boolean): List<FarmCandidate> {
+                   cancelled: () -> Boolean, context: Context? = null): List<FarmCandidate> {
         val seed = state.seed.toLongOrNull() ?: 0L
         val versionLabel = BEDROCK_VERSIONS[state.versionIndex]
         val (modern, hasSulfur, layersN) = versionInfo(state.versionIndex)
@@ -169,131 +178,64 @@ object RealSearch {
         val rangeChunks = state.farmRange.coerceIn(64, min(65536, maxFarmChunks))
         val rangeBlocks = rangeChunks * 16
 
-        val poolLimit = min(48, max(24, state.farmTarget * 3))
+        val poolLimit = min(96, max(48, state.farmTarget * 8))
         val picked = ArrayList<Triple<Int, Int, Int>>()
         var coarseScanned = 0L
-        if (rangeChunks <= 2048) {
-            // 1) 区块级卷积粗扫（参照桌面 AfkPlanner::planChunkCoarse）：
-            //    环带核 × 4 个子偏移 + 区块占用图，粗扫后对候选做多子偏移评估，再做 1 格局部精修。
-            val k = (outer + 15) / 16
-            val kk = 2 * k + 1
-            val occOriginX = -rangeChunks - k
-            val occOriginZ = -rangeChunks - k
-            val occW = 2 * rangeChunks + 2 * k + 1
-            val occ = ByteArray(occW * occW)
-            val totalOcc = occW.toLong() * occW
-            var occDone = 0L
-            for (cz in occOriginZ until occOriginZ + occW) {
-                if (cancelled()) return emptyList()
-                val row = (cz - occOriginZ) * occW
-                for (cx in occOriginX until occOriginX + occW) {
-                    if (world.contains(cx, cz) && world.isSlime(cx, cz)) {
-                        occ[row + (cx - occOriginX)] = 1
-                    }
+        var pickedFromPrescan = false
+        if (rangeChunks <= 16384) {
+            // 1) 桌面 CachePrescan 同款方形窗口预筛（15×15、覆盖率≥20%、top512/带、max4000、间距16）。
+            //    标准档位直接读取宿主预生成的种子表（Bedrock 种子与世界种子无关）；缺失时在设备上现算。
+            val tier = prescanTierFor(rangeChunks)
+            var seeds: List<PrescanSeed> = if (tier > 0 && context != null) {
+                loadPrescanSeeds(context, tier).filter {
+                    Math.abs(it.cx) <= rangeChunks && Math.abs(it.cz) <= rangeChunks
                 }
-                occDone += occW
-                coarseScanned += occW
-                if ((cz and 127) == 0) {
-                    progress(0, (occDone * 100 / totalOcc).toInt().coerceIn(0, 100),
-                        0, coarseScanned, "构建区块占用图")
+            } else emptyList()
+            if (seeds.isEmpty() && rangeChunks <= 4096) {
+                seeds = squarePrescanSeeds(world, rangeChunks, cancelled) { pct, scanned ->
+                    coarseScanned = scanned
+                    progress(0, pct, 0, scanned, "方形窗口预筛（15×15，覆盖率≥20%）")
                 }
+            } else {
+                progress(0, 100, 0, seeds.size.toLong(), "方形窗口预筛种子")
             }
-
-            val kernSum = IntArray(kk * kk)
-            val subOffsets = arrayOf(intArrayOf(0, 0), intArrayOf(8, 0), intArrayOf(0, 8), intArrayOf(8, 8))
-            val outer2 = outer.toDouble() * outer
-            val inner2 = inner.toDouble() * inner
-            for (so in subOffsets) {
-                val sx = so[0]
-                val sz = so[1]
-                for (dj in -k..k) {
-                    for (di in -k..k) {
-                        var cnt = 0
-                        for (bz in 0 until 16) {
-                            for (bx in 0 until 16) {
-                                val dx = di * 16.0 + bx - sx + 0.5
-                                val dz = dj * 16.0 + bz - sz + 0.5
-                                val d2 = dx * dx + dz * dz
-                                if (d2 <= outer2 && d2 >= inner2) cnt++
-                            }
+            if (seeds.isNotEmpty()) {
+                // 2) 每个预筛种子的 chunk 内 1 格精修（桌面 AfkPlanner::refineChunk）：
+                //    环带 ∩ 16×16 亚格核，选出该区块内最优 1 格站位与 2D 环带覆盖块数。
+                val refined = refineSeeds(world, seeds, inner, outer, cancelled) { pct ->
+                    progress(1, pct * 70 / 100, 0, coarseScanned + seeds.size,
+                        "预筛种子 1 格内核精修")
+                }
+                if (refined.isNotEmpty()) {
+                    android.util.Log.i("SlimeFinder", "prescan refined=${refined.size}")
+                    // 桌面 Bedrock 路径：k3 上界复核只对「最终目标=2D 覆盖」有意义；
+                    // Bedrock 最终目标是 26/10 层平均效率，与 2D 覆盖不完全同序，
+                    // 因此与桌面源一致：Bedrock 不做 k3 淘汰，直接精修全部预筛种子。
+                    val use = refined
+                    progress(1, 95, 0, coarseScanned + seeds.size, "预筛种子精修完成")
+                    // 4) 按 2D 环带覆盖排序 + 间距挑选候选池（桌面质量档 target>8 时间距 8 格）
+                    val sep = if (state.farmTarget > 8) 8 else 24
+                    val ranked = use.sortedByDescending { it.blocks }
+                    for (sd in ranked) {
+                        if (cancelled()) return emptyList()
+                        var ok = true
+                        for (p in picked) {
+                            val dx = (sd.bx - p.first).toLong()
+                            val dz = (sd.bz - p.second).toLong()
+                            if (dx * dx + dz * dz < sep.toLong() * sep) { ok = false; break }
                         }
-                        kernSum[(dj + k) * kk + (di + k)] += cnt
-                    }
-                }
-            }
-
-            var stride = 1
-            while (true) {
-                val side = 2 * rangeChunks / stride + 1
-                if (side.toLong() * side <= 120000L) break
-                stride++
-            }
-            val hits = ArrayList<Triple<Int, Int, Int>>()
-            var cz = -rangeChunks
-            var scannedRows = 0L
-            val totalRows = (2L * rangeChunks / stride + 1)
-            while (cz <= rangeChunks) {
-                if (cancelled()) return emptyList()
-                var cx = -rangeChunks
-                while (cx <= rangeChunks) {
-                    var score = 0
-                    for (dj in -k..k) {
-                        val occRow = (cz + dj - occOriginZ) * occW + (cx - k - occOriginX)
-                        val krow = (dj + k) * kk
-                        var di = -k
-                        while (di <= k) {
-                            if (occ[occRow + di + k] != 0.toByte()) score += kernSum[krow + di + k]
-                            di++
+                        if (ok) {
+                            picked.add(Triple(sd.bx, sd.bz, sd.blocks))
+                            if (picked.size >= poolLimit) break
                         }
                     }
-                    if (score > 0) hits.add(Triple(score, cx, cz))
-                    coarseScanned++
-                    cx += stride
+                    pickedFromPrescan = picked.isNotEmpty()
+                    android.util.Log.i("SlimeFinder", "picked pool=${picked.size}")
                 }
-                scannedRows++
-                if ((scannedRows and 7L) == 0L) {
-                    progress(0, (scannedRows * 100 / max(1L, totalRows)).toInt().coerceIn(0, 100),
-                        hits.size, coarseScanned, "区块级卷积粗扫")
-                }
-                cz += stride
-            }
-            if (hits.isEmpty()) return emptyList()
-            hits.sortByDescending { it.first }
-
-            val seedLimit = min(hits.size, max(400, poolLimit * 24))
-            val seedCands = ArrayList<Triple<Int, Int, Int>>(seedLimit)
-            for (i in 0 until seedLimit) {
-                val h = hits[i]
-                var bestCov = -1
-                var bestBx = h.second * 16
-                var bestBz = h.third * 16
-                for (so in subOffsets) {
-                    val bx = h.second * 16 + so[0]
-                    val bz = h.third * 16 + so[1]
-                    val cov = ringCoverage(world, bx, bz, inner, outer)
-                    if (cov > bestCov) {
-                        bestCov = cov
-                        bestBx = bx
-                        bestBz = bz
-                    }
-                }
-                seedCands.add(Triple(bestBx, bestBz, bestCov))
-            }
-            seedCands.sortByDescending { it.third }
-            for (c in seedCands) {
-                var ok = true
-                for (p in picked) {
-                    val dx = (c.first - p.first).toLong()
-                    val dz = (c.second - p.second).toLong()
-                    if (dx * dx + dz * dz < 24L * 24L) { ok = false; break }
-                }
-                if (ok) {
-                    picked.add(c)
-                    if (picked.size >= poolLimit) break
-                }
+                progress(1, 100, 0, coarseScanned + seeds.size, "上界复核与候选精修完成")
             }
         } else {
-            // 大范围（>2048 区块）退化到有界内存的网格粗扫（占用图会 O(n²) 过大）
+            // 超大范围（>4096 区块）退化到有界内存的网格粗扫（预筛面积过大）
             var step = max(256, 2 * rangeBlocks / 64)
             step = (step / 16) * 16
             var gridN = (2L * rangeBlocks / step + 1)
@@ -334,6 +276,7 @@ object RealSearch {
                     if (picked.size >= poolLimit) break
                 }
             }
+            progress(1, 100, 0, coarseScanned, "粗扫完成")
         }
         if (picked.isEmpty()) return emptyList()
 
@@ -347,14 +290,21 @@ object RealSearch {
         picked.forEachIndexed { idx, cand ->
             if (cancelled()) return results.sortedByDescending { it.averageEfficiency }
                 .mapIndexed { i, c -> c.copy(rank = i + 1) }
-            // 候选中心局部精修（1 格精度）：参照桌面 AfkPlanner 的粗扫+精修思路
-            val refined = refineFarmCenter(world, cand.first, cand.second, inner, outer)
-            val bx = refined.first
-            val bz = refined.second
+            // 预筛候选已在该区块内做过 1 格内核精修；粗扫候选再做局部精修。
+            val bx: Int
+            val bz: Int
+            if (pickedFromPrescan) {
+                bx = cand.first
+                bz = cand.second
+            } else {
+                val refined = refineFarmCenter(world, cand.first, cand.second, inner, outer)
+                bx = refined.first
+                bz = refined.second
+            }
             val ring = exactRingChunks(world, bx, bz, inner, outer)
             if (ring.isEmpty()) {
                 val sp = (idx + 1) * 100 / picked.size
-                progress(1, sp, results.size, coarseScanned + (idx + 1), "逐层群系与权重")
+                progress(2, sp, results.size, coarseScanned + (idx + 1), "逐层群系与权重")
                 progress(2, sp, results.size, coarseScanned + (idx + 1), "枚举最佳挂机点")
                 return@forEachIndexed
             }
@@ -390,11 +340,11 @@ object RealSearch {
             }
             if (validLayers == 0) {
                 val sp = (idx + 1) * 100 / picked.size
-                progress(1, sp, results.size, coarseScanned + (idx + 1), "逐层群系与权重")
+                progress(2, sp, results.size, coarseScanned + (idx + 1), "逐层群系与权重")
                 progress(2, sp, results.size, coarseScanned + (idx + 1), "枚举最佳挂机点")
                 return@forEachIndexed
             }
-            progress(1, (idx + 1) * 100 / picked.size, results.size, coarseScanned + (idx + 1),
+            progress(2, (idx + 1) * 100 / picked.size, results.size, coarseScanned + (idx + 1),
                 "逐层群系与权重（候选 ${idx + 1}/${picked.size}）")
 
             val inner2 = inner.toDouble() * inner
@@ -589,4 +539,330 @@ object RealSearch {
         if (sim <= 0) return true
         return Math.abs(cx - playerCx) + Math.abs(cz - playerCz) <= sim - 1
     }
+
+    // ---------------- 桌面预筛种子表 / 种子精修 ----------------
+
+    /** 选择最接近的标准预筛档位（读取宿主预生成的 prescan_<tier>.bin）。 */
+    private fun prescanTierFor(rangeChunks: Int): Int = when {
+        rangeChunks <= 1024 -> 1024
+        rangeChunks <= 4096 -> 4096
+        rangeChunks <= 16384 -> 16384
+        else -> 0
+    }
+
+    /** 读取 APK assets 中预生成的方形预筛种子（世界种子/版本无关，仅取决于史莱姆位图与范围）。 */
+    private fun loadPrescanSeeds(context: Context, tier: Int): List<PrescanSeed> {
+        prescanAssetCache[tier]?.let { return it }
+        val list = ArrayList<PrescanSeed>()
+        try {
+            context.assets.open("prescan_$tier.bin").use { input ->
+                val all = input.readBytes()
+                val bb = java.nio.ByteBuffer.wrap(all).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                val n = bb.int
+                if (n in 0..4000) {
+                    for (i in 0 until n) {
+                        list.add(PrescanSeed(bb.int, bb.int, bb.int))
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            android.util.Log.e("SlimeFinder", "load prescan seeds failed: tier=$tier", t)
+        }
+        prescanAssetCache[tier] = list
+        android.util.Log.i("SlimeFinder", "prescan seeds loaded: tier=$tier count=${list.size}")
+        return list
+    }
+
+    /** 桌面 subOffsetKernels：每个相对区块 × 16×16 亚格 的环带内方块数。 */
+    private fun subOffsetKernels(R: Int, inner: Int): IntArray {
+        val key = R * 10000 + inner
+        synchronized(this) {
+            if (subKernelKey == key) return subKernel!!
+            val k = (R + 15) / 16
+            val side = 2 * k + 1
+            val out = IntArray(side * side * 256)
+            // 与桌面 subOffsetKernels 完全一致：整数格、中心 = 挂机点方块本身（无 +0.5）。
+            val rr = R.toLong() * R
+            val ri = inner.toLong() * inner
+            for (dj in -k..k) {
+                for (di in -k..k) {
+                    val base = ((dj + k) * side + (di + k)) * 256
+                    for (sz in 0 until 16) {
+                        for (sx in 0 until 16) {
+                            var cnt = 0
+                            for (bz in 0 until 16) {
+                                for (bx in 0 until 16) {
+                                    val rx = (di * 16 + bx - sx).toLong()
+                                    val ry = (dj * 16 + bz - sz).toLong()
+                                    val d2 = rx * rx + ry * ry
+                                    if (d2 in ri..rr) cnt++
+                                }
+                            }
+                            out[base + sz * 16 + sx] = cnt
+                        }
+                    }
+                }
+            }
+            subKernelKey = key
+            subKernel = out
+            return out
+        }
+    }
+
+    /** 对单个区块（ccx,ccz）做桌面 refineChunk：16×16 亚格精修，返回 2D 环带最优 1 格站位。 */
+    private fun refineOneSeed(
+        world: SlimeWorld, ccx: Int, ccz: Int, inner: Int, outer: Int
+    ): RefinedSeed? {
+        val kernels = subOffsetKernels(outer, inner)
+        val k = (outer + 15) / 16
+        val side = 2 * k + 1
+        val idxList = ArrayList<Int>(64)
+        for (dj in -k..k) {
+            for (di in -k..k) {
+                if (world.isSlime(ccx + di, ccz + dj)) {
+                    idxList.add((dj + k) * side + (di + k))
+                }
+            }
+        }
+        if (idxList.isEmpty()) return null
+        val acc = IntArray(256)
+        for (idx in idxList) {
+            val base = idx * 256
+            for (s in 0 until 256) acc[s] += kernels[base + s]
+        }
+        var best = -1
+        var bestSx = 8
+        var bestSz = 8
+        var bestD = 1000
+        for (sz in 0 until 16) {
+            for (sx in 0 until 16) {
+                val v = acc[sz * 16 + sx]
+                val d = Math.abs(sx - 8) + Math.abs(sz - 8)
+                if (v > best || (v == best && d < bestD)) {
+                    best = v
+                    bestD = d
+                    bestSx = sx
+                    bestSz = sz
+                }
+            }
+        }
+        if (best <= 0) return null
+        return RefinedSeed(ccx, ccz, ccx * 16 + bestSx, ccz * 16 + bestSz, best)
+    }
+
+    /**
+     * 桌面 planChunkCoarse 的种子模式：
+     *   1) 所有预筛种子逐区块 1 格内核精修；
+     *   2) 前 8 名在 3×3 区块窗口内抛光（pickSpread 之前）。
+     */
+    private fun refineSeeds(
+        world: SlimeWorld, seeds: List<PrescanSeed>, inner: Int, outer: Int,
+        cancelled: () -> Boolean, onProgress: (Int) -> Unit
+    ): List<RefinedSeed> {
+        val out = ArrayList<RefinedSeed>(seeds.size)
+        seeds.forEachIndexed { si, sd ->
+            if (cancelled()) return out
+            val r = refineOneSeed(world, sd.cx, sd.cz, inner, outer)
+            if (r != null) out.add(r)
+            if ((si and 63) == 0) onProgress(si * 70 / seeds.size)
+        }
+        if (out.isEmpty()) return out
+        // 前 8 名 3×3 邻区块抛光（桌面 polishN=8；候选可移动到相邻区块）
+        val idxSorted = out.indices.sortedByDescending { out[it].blocks }.take(8)
+        for (i in idxSorted) {
+            if (cancelled()) return out
+            val base = out[i]
+            var best = base
+            for (dz in -1..1) {
+                for (dx in -1..1) {
+                    val cand = refineOneSeed(world, base.cx + dx, base.cz + dz, inner, outer) ?: continue
+                    if (cand.blocks > best.blocks) best = cand
+                }
+            }
+            if (best.blocks > base.blocks) out[i] = best
+        }
+        onProgress(100)
+        return out
+    }
+
+    // ---------------- 桌面 CachePrescan / k3 上界复核 ----------------
+
+    private fun seedKey(cx: Int, cz: Int): Long =
+        (cx.toLong() shl 32) xor (cz.toLong() and 0xFFFFFFFFL)
+
+    private fun seedBetter(a: PrescanSeed, b: PrescanSeed): Boolean = when {
+        a.count != b.count -> a.count > b.count
+        a.cx != b.cx -> a.cx < b.cx
+        else -> a.cz < b.cz
+    }
+
+    private val seedWorstFirst = Comparator<PrescanSeed> { a, b ->
+        when {
+            a.count != b.count -> a.count - b.count
+            a.cx != b.cx -> a.cx - b.cx
+            else -> a.cz - b.cz
+        }
+    }
+
+    /**
+     * 桌面 CachePrescan 的 Kotlin 移植：15×15 方形窗口覆盖率预筛。
+     * 参数与桌面 GUI 一致：minCoverage=0.20、bandRows=4096、topPerBand=512、maxSeeds=4000、minSeparation=16 区块。
+     */
+    private fun squarePrescanSeeds(
+        world: SlimeWorld, rangeChunks: Int, cancelled: () -> Boolean,
+        onProgress: (Int, Long) -> Unit
+    ): List<PrescanSeed> {
+        val g = 15
+        val minX = -rangeChunks
+        val maxX = rangeChunks
+        val minZ = -rangeChunks
+        val maxZ = rangeChunks
+        val axMin = minX
+        val axMax = maxX - g + 1
+        val azMin = minZ
+        val azMax = maxZ - g + 1
+        if (axMax < axMin || azMax < azMin) return emptyList()
+        val regionW = maxX - minX + 1
+        val colSum = IntArray(regionW)
+        val ring = Array(g) { ByteArray(regionW) }
+        val thr = Math.ceil(0.20 * g * g).toInt().coerceAtLeast(1)
+        fun fillRow(z: Int): ByteArray {
+            val buf = ring[Math.floorMod(z, g)]
+            world.fillRowBits(z, minX, regionW, buf)
+            return buf
+        }
+        fun addRows(buf: ByteArray, delta: Int) {
+            for (x in 0 until regionW) colSum[x] += delta * buf[x].toInt()
+        }
+        val topLeftCols = axMax - axMin + 1
+        val bandRows = 4096
+        val maxSeeds = 4000
+        val bandCount = (azMax - azMin) / bandRows + 1
+        val all = ArrayList<PrescanSeed>()
+        var scanned = 0L
+        for (band in 0 until bandCount) {
+            if (cancelled()) return emptyList()
+            java.util.Arrays.fill(colSum, 0)
+            val az0 = azMin + band * bandRows
+            val az1 = minOf(azMax, az0 + bandRows - 1)
+            val heap = java.util.PriorityQueue<PrescanSeed>(512, seedWorstFirst)
+            for (z in az0 until az0 + g) addRows(fillRow(z), +1)
+            for (z in az0..az1) {
+                if (z > az0) {
+                    // 先减掉离开窗口的行（其槽位随后被新行覆盖）
+                    addRows(ring[Math.floorMod(z - 1, g)], -1)
+                    addRows(fillRow(z + g - 1), +1)
+                }
+                var acc = 0
+                for (x in 0 until g) acc += colSum[x]
+                val cz = z + g / 2
+                for (x in 0 until topLeftCols) {
+                    if (x > 0) acc += colSum[x + g - 1] - colSum[x - 1]
+                    if (acc < thr) continue
+                    val sd = PrescanSeed(axMin + x + g / 2, cz, acc)
+                    if (heap.size < 512) {
+                        heap.add(sd)
+                    } else if (seedBetter(sd, heap.peek()!!)) {
+                        heap.poll()
+                        heap.add(sd)
+                    }
+                }
+                scanned += regionW.toLong()
+            }
+            all.addAll(heap)
+            onProgress(((band + 1) * 100 / bandCount).coerceIn(0, 100), scanned)
+        }
+        if (all.isEmpty()) return emptyList()
+        all.sortWith(Comparator { a, b -> when { seedBetter(a, b) -> -1; seedBetter(b, a) -> 1; else -> 0 } })
+        val out = ArrayList<PrescanSeed>()
+        val occupied = HashMap<Long, MutableList<Int>>()
+        val sep = 16
+        for (c in all) {
+            if (out.size >= maxSeeds) break
+            val gx = Math.floorDiv(c.cx, sep)
+            val gz = Math.floorDiv(c.cz, sep)
+            var far = true
+            loop@ for (dz in -1..1) {
+                for (dx in -1..1) {
+                    val list = occupied[seedKey(gx + dx, gz + dz)] ?: continue
+                    for (idx in list) {
+                        val ddx = out[idx].cx - c.cx
+                        val ddz = out[idx].cz - c.cz
+                        if (ddx * ddx + ddz * ddz < sep * sep) { far = false; break@loop }
+                    }
+                }
+            }
+            if (!far) continue
+            out.add(c)
+            occupied.getOrPut(seedKey(gx, gz)) { ArrayList() }.add(out.size - 1)
+        }
+        return out
+    }
+
+    /**
+     * 桌面 AfkPlanner::k3UpperBoundSeeds 的移植：
+     * 对每个预筛种子，在 6×6 个 (0,3,6,9,12,15) 亚格偏移上求环带覆盖上界；best + err < lowerBound 才淘汰。
+     * 淘汰只可能丢弃「不可能超过当前最优」的种子，不降低最终质量。
+     */
+    private fun k3UpperBoundSeeds(
+        world: SlimeWorld, seeds: List<PrescanSeed>, R: Int, inner: Int,
+        lowerBound: Int, cancelled: () -> Boolean, onProgress: (Int) -> Unit
+    ): List<PrescanSeed> {
+        val d = (R + 15) / 16
+        val side = 2 * d + 1
+        val offsets = intArrayOf(0, 3, 6, 9, 12, 15)
+        val kernel = Array(36) { IntArray(side * side) }
+        var off = 0
+        for (oy in offsets) {
+            for (ox in offsets) {
+                val w = kernel[off++]
+                for (dj in -d..d) {
+                    for (di in -d..d) {
+                        var cnt = 0
+                        for (bz in 0 until 16) {
+                            for (bx in 0 until 16) {
+                                val rx = di * 16 + bx - ox
+                                val ry = dj * 16 + bz - oy
+                                val d2 = rx * rx + ry * ry
+                                if (d2 >= inner * inner && d2 <= R * R) cnt++
+                            }
+                        }
+                        w[(dj + d) * side + (di + d)] = cnt
+                    }
+                }
+            }
+        }
+        val err = Math.ceil(4.0 * (R + inner) * Math.sqrt(2.0)).toInt()
+        val out = ArrayList<PrescanSeed>(seeds.size)
+        seeds.forEachIndexed { si, sd ->
+            if (cancelled()) return out
+            val idxList = ArrayList<Int>(64)
+            for (dj in -d..d) {
+                for (di in -d..d) {
+                    if (world.isSlime(sd.cx + di, sd.cz + dj)) {
+                        idxList.add((dj + d) * side + (di + d))
+                    }
+                }
+            }
+            var best = 0
+            for (oi in 0 until 36) {
+                val w = kernel[oi]
+                var c = 0
+                for (idx in idxList) c += w[idx]
+                if (c > best) best = c
+            }
+            if (best + err >= lowerBound) out.add(sd)
+            if ((si and 63) == 0) onProgress(si * 100 / seeds.size)
+        }
+        onProgress(100)
+        return out
+    }
+
+    private fun exactRingArea(world: SlimeWorld, bx: Int, bz: Int, inner: Int, outer: Int): Int {
+        var area = 0.0
+        for (c in exactRingChunks(world, bx, bz, inner, outer)) area += c.area
+        return area.toInt()
+    }
+
+
 }

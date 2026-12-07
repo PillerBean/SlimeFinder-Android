@@ -127,8 +127,9 @@ Java_com_pillerbean_slimefinder_Native_bedrockWeight(JNIEnv *, jobject, jint bio
     case deep_dark:
         return 0.0;
     case sulfur_caves:
-        // 26.30+ 正式版硫方怪权重竞争：100 / (100 + 150) = 0.4
-        return hasSulfurCube ? 0.4 : 1.0;
+        // 基岩版权重表：硫磺洞穴本身仍是 1.0（不刷群系除外）；
+        // 26.30+ 的硫方怪竞争系数 P=0.4 由 BedrockFarm 层叠加，不能在这里重复乘。
+        return 1.0;
     default:
         return 1.0;
     }

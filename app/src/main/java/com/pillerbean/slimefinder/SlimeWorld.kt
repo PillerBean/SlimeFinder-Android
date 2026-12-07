@@ -249,6 +249,44 @@ class SlimeWorld private constructor(
         readFully(fd, offset, dst, 0, dst.size)
     }
 
+    /**
+     * 快速读取一行区块位图（0/1，每区块 1 字节），用于方形预筛/环带上界复核。
+     * out.size 必须 >= count；越界区块填 0。
+     */
+    fun fillRowBits(cz: Int, cx0: Int, count: Int, out: ByteArray) {
+        if (count <= 0) return
+        if (cz < minCz || cz > maxCz) {
+            java.util.Arrays.fill(out, 0, minOf(count, out.size), 0)
+            return
+        }
+        val row = (cz - minCz) % tileSize
+        val tzi = (cz - minCz) / tileSize
+        var i = 0
+        while (i < count) {
+            val cx = cx0 + i
+            if (cx < minCx || cx > maxCx) {
+                out[i] = 0
+                i++
+                continue
+            }
+            val txi = (cx - minCx) / tileSize
+            val tile = tile(tzi * tilesX + txi)
+            val col0 = (cx - minCx) % tileSize
+            val n = minOf(count - i, tileSize - col0)
+            if (tile == null) {
+                java.util.Arrays.fill(out, i, i + n, 0)
+            } else {
+                val rowBase = row * (tileSize / 8)
+                for (k in 0 until n) {
+                    val col = col0 + k
+                    val b = tile[rowBase + (col shr 3)].toInt()
+                    out[i + k] = ((b ushr (col and 7)) and 1).toByte()
+                }
+            }
+            i += n
+        }
+    }
+
     /** 统计区域内的史莱姆区块数量（用于农场候选初筛）。 */
     fun slimeCount(cx0: Int, cz0: Int, w: Int, h: Int): Int {
         var n = 0
