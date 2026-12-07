@@ -23,6 +23,7 @@ keystore.properties
 *.jks
 *.pack
 *.bin
+!app/src/main/assets/prescan_*.bin
 _env_probe/downloads/
 
 # 原生预编译产物（由构建任务生成，不入库）
