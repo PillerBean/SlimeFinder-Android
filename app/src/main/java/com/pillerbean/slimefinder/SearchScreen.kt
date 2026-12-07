@@ -129,7 +129,7 @@ class SearchScreen(
         // 模式分段
         val segmented = SegmentedView(context, listOf("图案搜索", "单人农场"), state.mode) { index ->
             state.mode = index
-            rebuildModeParams()
+            rebuildModeParams(animate = true)
         }
         segmented.layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, context.dp(34)).apply { bottomMargin = context.dp(8) }
@@ -231,22 +231,32 @@ class SearchScreen(
         setStroke(1, C.LINE)
     }
 
+    private var versionAnimating = false
+
     private fun toggleVersionList() {
-        versionExpanded = !versionExpanded
-        versionList.visibility = if (versionExpanded) View.VISIBLE else View.GONE
-        if (versionExpanded) buildVersionRows()
+        if (versionAnimating) return
+        if (!versionExpanded) {
+            buildVersionRows()
+            versionExpanded = true
+            versionAnimating = true
+            animateExpand(versionList, true) { versionAnimating = false }
+        } else {
+            versionExpanded = false
+            versionAnimating = true
+            animateExpand(versionList, false) { versionAnimating = false }
+        }
     }
 
+    private fun collapseVersionList() {
+        if (!versionExpanded || versionAnimating) return
+        versionExpanded = false
+        versionAnimating = true
+        animateExpand(versionList, false) { versionAnimating = false }
+    }
+
+    /** 版本列表：平铺在页面内（页面整体滚动），不再嵌套 ScrollView，鼠标滚轮/触屏都能滑。 */
     private fun buildVersionRows() {
         versionList.removeAllViews()
-        val scroll = android.widget.ScrollView(context)
-        scroll.isFillViewport = false
-        val box = LinearLayout(context)
-        box.orientation = VERTICAL
-        versionList.addView(scroll, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, context.dp(260)))
-        scroll.addView(box, ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         BEDROCK_VERSIONS.forEachIndexed { i, label ->
             val row = context.tv(label, 12f,
                 if (i == state.versionIndex) C.GREEN else C.INK)
@@ -259,18 +269,24 @@ class SearchScreen(
             row.setOnClickListener {
                 state.versionIndex = i
                 versionValue.text = label
-                versionExpanded = false
-                versionList.visibility = View.GONE
                 updateVersionNote()
+                collapseVersionList()
             }
-            box.addView(row)
+            versionList.addView(row)
             if (i != BEDROCK_VERSIONS.lastIndex) {
                 val div = View(context)
                 div.setBackgroundColor(C.LINE_SOFT)
-                box.addView(div, LinearLayout.LayoutParams(
+                versionList.addView(div, LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, context.dp(1)))
             }
         }
+        val close = context.tv("收起列表", 10.5f, C.GREEN)
+        close.gravity = Gravity.CENTER
+        close.setPadding(0, context.dp(10), 0, context.dp(4))
+        close.isClickable = true
+        close.setOnClickListener { collapseVersionList() }
+        versionList.addView(close, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
     private fun updateVersionNote() {
@@ -397,11 +413,16 @@ class SearchScreen(
                 "农场层 Y=0~36 共 10 层（每层 3 格空气、4 格层高）"
     }
 
-    private fun rebuildModeParams() {
-        patternContainer.visibility = if (state.mode == 0) View.VISIBLE else View.GONE
-        farmContainer.visibility = if (state.mode == 1) View.VISIBLE else View.GONE
-        if (state.mode == 0) {
+    private fun rebuildModeParams(animate: Boolean = false) {
+        val showPattern = state.mode == 0
+        patternContainer.visibility = if (showPattern) View.VISIBLE else View.GONE
+        farmContainer.visibility = if (!showPattern) View.VISIBLE else View.GONE
+        if (showPattern) {
             preview.cells = previewCells(state.pattern)
+        }
+        if (animate) {
+            val shown = if (showPattern) patternContainer else farmContainer
+            shown.fadeSlideIn(dyPx = context.dp(6), duration = 160)
         }
     }
 

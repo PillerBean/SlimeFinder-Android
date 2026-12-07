@@ -301,3 +301,69 @@ fun cardLayoutParams(): LinearLayout.LayoutParams {
     p.bottomMargin = 8
     return p
 }
+/** 轻量入场动画：淡入 + 轻微位移（直角 UI 的过渡，不做缩放/圆角）。 */
+fun View.fadeSlideIn(dyPx: Int = 0, dxPx: Int = 0, duration: Long = 200, delay: Long = 0) {
+    alpha = 0f
+    translationY = dyPx.toFloat()
+    translationX = dxPx.toFloat()
+    animate().alpha(1f).translationY(0f).translationX(0f)
+        .setDuration(duration).setStartDelay(delay)
+        .setInterpolator(android.view.animation.DecelerateInterpolator())
+        .start()
+}
+
+/** 高度展开/收起动画（用于版本折叠列表、参数区等）。 */
+fun animateExpand(view: View, show: Boolean, duration: Long = 180, onEnd: (() -> Unit)? = null) {
+    val parent = view.parent as? View
+    val width = parent?.width ?: view.width
+    if (show) {
+        view.visibility = View.VISIBLE
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        val target = view.measuredHeight
+        val lp = view.layoutParams
+        lp.height = 0
+        view.layoutParams = lp
+        view.alpha = 0f
+        val anim = android.animation.ValueAnimator.ofInt(0, target)
+        anim.duration = duration
+        anim.interpolator = android.view.animation.DecelerateInterpolator()
+        anim.addUpdateListener {
+            lp.height = it.animatedValue as Int
+            view.layoutParams = lp
+            view.alpha = (lp.height.toFloat() / target).coerceIn(0f, 1f)
+        }
+        anim.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                view.layoutParams = lp
+                view.alpha = 1f
+                onEnd?.invoke()
+            }
+        })
+        anim.start()
+    } else {
+        val start = view.height
+        if (start <= 0) { view.visibility = View.GONE; onEnd?.invoke(); return }
+        val lp = view.layoutParams
+        val anim = android.animation.ValueAnimator.ofInt(start, 0)
+        anim.duration = duration
+        anim.interpolator = android.view.animation.DecelerateInterpolator()
+        anim.addUpdateListener {
+            lp.height = it.animatedValue as Int
+            view.layoutParams = lp
+            view.alpha = (lp.height.toFloat() / start).coerceIn(0f, 1f)
+        }
+        anim.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                view.visibility = View.GONE
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                view.layoutParams = lp
+                view.alpha = 1f
+                onEnd?.invoke()
+            }
+        })
+        anim.start()
+    }
+}

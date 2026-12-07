@@ -113,7 +113,22 @@ class ProgressOverlay(context: Context) : FrameLayout(context) {
         lp.width = context.resources.displayMetrics.widthPixels - context.dp(28)
         lp.gravity = Gravity.CENTER
         addView(modal, lp)
+
+        // 入场：遮罩淡入 + 卡片轻微上移
+        alpha = 0f
+        animate().alpha(1f).setDuration(150).start()
+        modal.alpha = 0f
+        modal.translationY = context.dp(18).toFloat()
+        modal.animate().alpha(1f).translationY(0f).setDuration(210)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
         start()
+    }
+
+    /** 淡出后再执行回调（取消/完成共用）。 */
+    fun dismiss(onEnd: () -> Unit) {
+        cancelled = true
+        handler.removeCallbacksAndMessages(null)
+        animate().alpha(0f).setDuration(150).withEndAction { onEnd() }.start()
     }
 
     private fun squareCard() = android.graphics.drawable.GradientDrawable().apply {

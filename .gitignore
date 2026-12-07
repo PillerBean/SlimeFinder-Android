@@ -24,6 +24,7 @@ _env_probe/downloads/
 
 # 测试临时截图/导出
 _env_probe/shot_*.png
+_env_probe/anim_*.png
 _env_probe/dump.xml
 
 # 系统

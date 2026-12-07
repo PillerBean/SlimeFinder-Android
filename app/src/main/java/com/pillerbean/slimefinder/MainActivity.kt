@@ -107,6 +107,8 @@ class MainActivity : Activity(), Host {
         content.removeAllViews()
         content.addView(view, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // 页面切换过渡：淡入 + 轻微上移（方向统一，保持轻量）
+        view.fadeSlideIn(dyPx = dp(10), duration = 200)
     }
 
     private fun showScreen(kind: Int) {
@@ -170,28 +172,32 @@ class MainActivity : Activity(), Host {
         if (progress != null) return
         val overlay = ProgressOverlay(this)
         overlay.onCancel = {
-            removeProgress()
-            toast("已取消搜索")
+            overlay.dismiss {
+                removeProgressView(overlay)
+                toast("已取消搜索")
+            }
         }
         overlay.onDone = {
-            removeProgress()
-            if (state.lastSearchWasFarm) {
-                state.farmResults = Mock.farmResults(state)
-                state.selectedFarm = 0
-            } else {
-                state.patternResults = Mock.patternResults(state)
-                state.selectedPattern = 0
+            overlay.dismiss {
+                removeProgressView(overlay)
+                if (state.lastSearchWasFarm) {
+                    state.farmResults = Mock.farmResults(state)
+                    state.selectedFarm = 0
+                } else {
+                    state.patternResults = Mock.patternResults(state)
+                    state.selectedPattern = 0
+                }
+                showResults()
             }
-            showResults()
         }
         progress = overlay
         root.addView(overlay, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
-    private fun removeProgress() {
-        progress?.let { root.removeView(it) }
-        progress = null
+    private fun removeProgressView(view: View) {
+        root.removeView(view)
+        if (progress === view) progress = null
     }
 
     override fun openPatternEditor() = showScreen(SCREEN_EDITOR)
@@ -241,10 +247,17 @@ class MainActivity : Activity(), Host {
         lp.bottomMargin = dp(74)
         root.addView(tv, lp)
         toastView = tv
+        tv.alpha = 0f
+        tv.translationY = dp(8).toFloat()
+        tv.animate().alpha(1f).translationY(0f).setDuration(140)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
         toastHandler.postDelayed({
-            root.removeView(tv)
-            if (toastView === tv) toastView = null
-        }, 1800)
+            tv.animate().alpha(0f).translationY(dp(6).toFloat()).setDuration(140)
+                .withEndAction {
+                    root.removeView(tv)
+                    if (toastView === tv) toastView = null
+                }.start()
+        }, 1700)
     }
 }
 

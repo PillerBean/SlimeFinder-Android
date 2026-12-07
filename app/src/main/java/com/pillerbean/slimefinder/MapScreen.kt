@@ -407,5 +407,7 @@ class MapScreen(
             bottomCard.addView(context.tv("中心区块 (${p.centerBlockX / 16}, ${p.centerBlockZ / 16}) · 距离 ${p.distance} 区块 · 覆盖 ${p.coveragePercent}%",
                 9.5f, C.INK2))
         }
+        bottomCard.alpha = 0f
+        bottomCard.animate().alpha(1f).setDuration(130).start()
     }
 }

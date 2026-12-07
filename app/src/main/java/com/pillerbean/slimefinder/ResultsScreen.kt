@@ -46,6 +46,7 @@ class ResultsScreen(
             else "窗口坐标均为区块坐标；点击行可在地图上定位"))
         col.addView(summary, cardLayoutParams())
 
+        val animRows = ArrayList<View>()
         if (count == 0) {
             val empty = context.card()
             empty.addView(context.tv("没有找到结果", 13f, C.INK, bold = true))
@@ -53,11 +54,24 @@ class ResultsScreen(
             col.addView(empty, cardLayoutParams())
         } else if (isFarm) {
             state.farmResults.forEachIndexed { i, c ->
-                col.addView(farmRow(context, i, c), cardLayoutParams())
+                val row = farmRow(context, i, c)
+                animRows.add(row)
+                col.addView(row, cardLayoutParams())
             }
         } else {
             state.patternResults.forEachIndexed { i, p ->
-                col.addView(patternRow(context, i, p), cardLayoutParams())
+                val row = patternRow(context, i, p)
+                animRows.add(row)
+                col.addView(row, cardLayoutParams())
+            }
+        }
+        if (animRows.isNotEmpty()) {
+            col.post {
+                animRows.forEachIndexed { i, v ->
+                    if (i < 12) {
+                        v.fadeSlideIn(dyPx = context.dp(12), duration = 180, delay = (i * 22).toLong())
+                    }
+                }
             }
         }
         col.addView(context.helper("老版本提示：1.11.1–1.11.2、1.12–1.16.0 存在史莱姆不刷/异常问题；26.20 为实验版（当前列表不含）。"))
