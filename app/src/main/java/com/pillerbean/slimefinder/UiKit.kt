@@ -1,0 +1,303 @@
+package com.pillerbean.slimefinder
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+
+/** 设计 token（固定浅色，所有控件直角）。 */
+object C {
+    val BG = 0xFFF6F8F3.toInt()
+    val CARD = 0xFFFFFFFF.toInt()
+    val LINE = 0xFFDCE5DD.toInt()
+    val LINE_SOFT = 0xFFE7EEE7.toInt()
+    val INK = 0xFF17251B.toInt()
+    val INK2 = 0xFF5F6F64.toInt()
+    val INK3 = 0xFF9AA89C.toInt()
+    val GREEN = 0xFF2F6B45.toInt()
+    val GREEN_DARK = 0xFF1F4A32.toInt()
+    val GREEN_SOFT = 0xFFE8F1E9.toInt()
+    val SLIME = 0xFF4C8F5F.toInt()
+    val WARN = 0xFFB7791F.toInt()
+    val DANGER = 0xFFB83A3A.toInt()
+    val WHITE = Color.WHITE
+    val DIM = 0x730C1810
+}
+
+fun Context.dp(v: Number): Int = (v.toFloat() * resources.displayMetrics.density).toInt()
+fun Context.sp(v: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, resources.displayMetrics)
+
+private fun rect(color: Int, strokeColor: Int? = null): GradientDrawable {
+    val d = GradientDrawable()
+    d.shape = GradientDrawable.RECTANGLE
+    d.cornerRadius = 0f
+    d.setColor(color)
+    if (strokeColor != null) d.setStroke(1, strokeColor)
+    return d
+}
+
+fun Context.tv(text: String, sizeSp: Float, color: Int = C.INK, bold: Boolean = false,
+               mono: Boolean = false): TextView {
+    val t = TextView(this)
+    t.text = text
+    t.setTextSize(sizeSp)
+    t.setTextColor(color)
+    if (bold) t.setTypeface(Typeface.DEFAULT_BOLD)
+    if (mono) t.typeface = Typeface.MONOSPACE
+    t.includeFontPadding = false
+    return t
+}
+
+fun Context.card(): LinearLayout {
+    val l = LinearLayout(this)
+    l.orientation = LinearLayout.VERTICAL
+    l.background = rect(C.CARD, C.LINE)
+    l.setPadding(dp(12), dp(10), dp(12), dp(10))
+    return l
+}
+
+fun Context.row(): LinearLayout {
+    val l = LinearLayout(this)
+    l.orientation = LinearLayout.HORIZONTAL
+    l.gravity = Gravity.CENTER_VERTICAL
+    return l
+}
+
+fun Context.divider(): View {
+    val v = View(this)
+    v.setBackgroundColor(C.LINE_SOFT)
+    v.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
+    return v
+}
+
+fun Context.primaryButton(text: String, onClick: () -> Unit): TextView {
+    val b = tv(text, 15f, C.WHITE, bold = true)
+    b.gravity = Gravity.CENTER
+    b.background = rect(C.GREEN)
+    b.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44))
+    b.isClickable = true
+    b.isFocusable = true
+    b.setOnClickListener { onClick() }
+    return b
+}
+
+fun Context.outlineButton(text: String, onClick: () -> Unit): TextView {
+    val b = tv(text, 11f, C.GREEN)
+    b.gravity = Gravity.CENTER
+    b.background = rect(C.WHITE, C.LINE)
+    b.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34))
+    b.setPadding(dp(12), 0, dp(12), 0)
+    b.isClickable = true
+    b.setOnClickListener { onClick() }
+    return b
+}
+
+fun Context.iconButton(text: String, onClick: () -> Unit): TextView {
+    val b = tv(text, 12f, C.GREEN)
+    b.gravity = Gravity.CENTER
+    b.background = rect(C.WHITE, C.LINE)
+    b.layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
+    b.isClickable = true
+    b.setOnClickListener { onClick() }
+    return b
+}
+
+fun Context.editText(hint: String, value: String = "", numeric: Boolean = false): EditText {
+    val e = EditText(this)
+    e.hint = hint
+    e.setText(value)
+    e.setTextSize(12f)
+    e.setTextColor(C.INK)
+    e.setHintTextColor(C.INK3)
+    e.background = rect(0xFFFBFCFA.toInt(), C.LINE)
+    e.setPadding(dp(9), 0, dp(9), 0)
+    e.isSingleLine = true
+    if (numeric) {
+        e.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
+    }
+    e.layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f)
+    return e
+}
+
+fun Context.label(text: String, widthDp: Int = 62): TextView {
+    val t = tv(text, 10.5f, C.INK2)
+    t.layoutParams = LinearLayout.LayoutParams(dp(widthDp), ViewGroup.LayoutParams.WRAP_CONTENT)
+    return t
+}
+
+fun Context.helper(text: String): TextView {
+    val t = tv(text, 9.5f, C.INK2)
+    t.setPadding(0, dp(6), 0, 0)
+    return t
+}
+
+fun Context.badge(text: String, color: Int = C.INK2, bg: Int = C.WHITE): TextView {
+    val t = tv(text, 9f, color)
+    t.gravity = Gravity.CENTER
+    t.background = rect(bg, color)
+    t.setPadding(dp(6), dp(1), dp(6), dp(1))
+    return t
+}
+
+/** 简单的直角 chip，调用方通过 setChipSelected 切换样式。 */
+fun Context.chip(text: String): TextView {
+    val t = tv(text, 10.5f, C.GREEN)
+    t.gravity = Gravity.CENTER
+    t.background = rect(C.WHITE, C.LINE)
+    t.setPadding(dp(10), 0, dp(10), 0)
+    t.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28))
+    t.isClickable = true
+    return t
+}
+
+fun setChipSelected(v: TextView, selected: Boolean) {
+    v.setTextColor(if (selected) C.GREEN else C.GREEN)
+    v.background = if (selected) rect(C.GREEN_SOFT, C.GREEN) else rect(C.WHITE, C.LINE)
+    v.setTypeface(if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT)
+}
+
+/** 直角双态开关。 */
+class SquareSwitch(context: Context) : View(context) {
+    var checked: Boolean = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+    var onChange: ((Boolean) -> Unit)? = null
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val thumb = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    init {
+        track.color = C.GREEN
+        thumb.color = C.WHITE
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        setMeasuredDimension(context.dp(34), context.dp(20))
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        track.color = if (checked) C.GREEN else 0xFFC7D2C8.toInt()
+        canvas.drawRect(0f, (h - context.dp(20)) / 2f, w, (h + context.dp(20)) / 2f, track)
+        val t = context.dp(14).toFloat()
+        val m = context.dp(3).toFloat()
+        val x = if (checked) w - t - m else m
+        canvas.drawRect(x, (h - t) / 2f, x + t, (h + t) / 2f, thumb)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.action == MotionEvent.ACTION_UP) {
+            checked = !checked
+            onChange?.invoke(checked)
+        }
+        return true
+    }
+}
+
+/** 直角分段控件。 */
+class SegmentedView(context: Context, labels: List<String>, initial: Int,
+                    private val onSelect: (Int) -> Unit) : LinearLayout(context) {
+    var selected: Int = initial
+        set(value) { field = value; refresh() }
+    private val cells = ArrayList<TextView>()
+
+    init {
+        orientation = HORIZONTAL
+        background = rect(C.WHITE, C.LINE)
+        labels.forEachIndexed { i, label ->
+            val cell = context.tv(label, 11.5f, C.GREEN)
+            cell.gravity = Gravity.CENTER
+            cell.isClickable = true
+            cell.layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
+            cell.setOnClickListener {
+                selected = i
+                onSelect(i)
+            }
+            cells.add(cell)
+            addView(cell)
+        }
+        refresh()
+    }
+
+    private fun refresh() {
+        cells.forEachIndexed { i, cell ->
+            val on = i == selected
+            cell.setTextColor(if (on) C.WHITE else C.GREEN)
+            cell.setTypeface(if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT)
+            cell.background = if (on) rect(C.GREEN) else rect(C.WHITE)
+        }
+    }
+}
+
+fun Context.appBar(title: String, subtitle: String = "", right: View? = null,
+                   left: View? = null): LinearLayout {
+    val bar = LinearLayout(this)
+    bar.orientation = LinearLayout.HORIZONTAL
+    bar.gravity = Gravity.CENTER_VERTICAL
+    bar.background = rect(C.CARD)
+    bar.setPadding(dp(12), 0, dp(12), 0)
+    bar.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52))
+    if (left != null) bar.addView(left)
+    val texts = LinearLayout(this)
+    texts.orientation = LinearLayout.HORIZONTAL
+    texts.gravity = Gravity.CENTER_VERTICAL
+    val t = tv(title, 20f, C.INK, bold = true)
+    texts.addView(t)
+    if (subtitle.isNotEmpty()) {
+        val s = tv(subtitle, 10f, C.INK2)
+        s.setPadding(dp(6), 0, 0, 0)
+        texts.addView(s)
+    }
+    bar.addView(texts)
+    val spacer = View(this)
+    bar.addView(spacer, LinearLayout.LayoutParams(0, 1, 1f))
+    if (right != null) bar.addView(right)
+    val bottom = View(this)
+    // app bar 底部 1dp 分隔
+    val wrap = LinearLayout(this)
+    wrap.orientation = LinearLayout.VERTICAL
+    wrap.addView(bar)
+    bottom.setBackgroundColor(C.LINE)
+    wrap.addView(bottom, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+    wrap.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    return wrap
+}
+
+fun Context.toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+
+/** 通用竖直滚动容器（内容区底色）。 */
+fun Context.scrollColumn(): Pair<ScrollView, LinearLayout> {
+    val scroll = ScrollView(this)
+    scroll.isFillViewport = false
+    scroll.setBackgroundColor(C.BG)
+    val col = LinearLayout(this)
+    col.orientation = LinearLayout.VERTICAL
+    col.setPadding(dp(12), dp(10), dp(12), dp(10))
+    scroll.addView(col, android.widget.FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    return scroll to col
+}
+
+fun cardLayoutParams(): LinearLayout.LayoutParams {
+    val p = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    p.topMargin = 0
+    p.bottomMargin = 8
+    return p
+}

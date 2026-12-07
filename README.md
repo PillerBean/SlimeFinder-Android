@@ -25,10 +25,24 @@ SlimeFinder 史莱姆区块查找器的 **Minecraft 基岩版 · 安卓版（功
 | 单人农场 | v3.16 多层模型：26 层（1.18+）/ 10 层（旧版）、逐层群系过滤（旧版也过滤）、硫方怪折算、模拟距离 mask、AFK 点枚举；**可调参数：目标数量 + 模拟距离**；显示**整个农场平均效率**（权重）并按其排序；挂机点为绝对坐标 X/Y/Z |
 | 发布 | GitHub Releases 分发 APK（单文件上限 2GiB） |
 
+## 开发进度与本地运行
+
+- **P1 已完成（模拟数据）**：Kotlin + 传统 View/自绘 Canvas 的核心 UI 与交互（查找、版本折叠列表、图案编辑、搜索进度、结果列表、地图、设置），全部搜索结果/地图内容为 Mock 数据，可在电脑模拟器上操作测试；
+- 截图与测试说明：[docs/dev/P1_模拟界面.md](docs/dev/P1_模拟界面.md)；
+- 一键（自动启动 AVD `api36` → 构建 → 安装 → 启动）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\run_on_emulator.ps1
+```
+
+- 仅构建：`powershell -ExecutionPolicy Bypass -File scripts\build_debug.ps1`；APK：`app/build/outputs/apk/debug/app-debug.apk`；
+- 环境：JDK 21 + Gradle 9.6.0（或 `gradlew.bat`，distributionUrl 指向华为云镜像）+ Android SDK 37 / AVD api36。
+
 ## 文档
 
 - [开发环境决策](docs/开发环境决策.md)（含 v3.16 机制大修影响、验证记录、风险、开发阶段规划）
 - [UI 排版规划](docs/UI排版规划.md)（9 张竖屏线框图 + 布局/交互规格）
+- [P1 模拟界面说明](docs/dev/P1_模拟界面.md)（已完成交互清单 + 截图 + 测试路径）
 - [环境探查报告](_env_probe/环境探查报告.md)
 
 ## 许可

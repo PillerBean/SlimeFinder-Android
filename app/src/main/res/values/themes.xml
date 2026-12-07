@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 固定浅色、全直角：父主题使用 Light + NoActionBar -->
+    <style name="Theme.SlimeFinder" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#1F4A32</item>
+        <item name="android:navigationBarColor">#1F4A32</item>
+        <item name="android:windowBackground">#1F4A32</item>
+        <item name="android:colorAccent">#2F6B45</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>
