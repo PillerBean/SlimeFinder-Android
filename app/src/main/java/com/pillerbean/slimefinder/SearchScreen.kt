@@ -62,6 +62,8 @@ class SearchScreen(
     private lateinit var preview: PatternMiniView
     private lateinit var patternTargetInput: EditText
     private lateinit var farmTargetInput: EditText
+    private lateinit var startXInput: EditText
+    private lateinit var startZInput: EditText
     private var simDistance = state.simDistance
     private var rangeRadius = state.patternRange
 
@@ -206,6 +208,21 @@ class SearchScreen(
                 setChipSelected(custom, true)
             }
         }
+
+        // 查询起始点（区块坐标）：只用于结果距离参考，不改变搜索范围
+        val startRow = context.row()
+        startRow.setPadding(0, context.dp(9), 0, 0)
+        startRow.addView(context.label("起始点"))
+        startXInput = context.editText("X", state.startChunkX.toString(), numeric = true)
+        startXInput.layoutParams = LinearLayout.LayoutParams(context.dp(72), context.dp(34))
+        startZInput = context.editText("Z", state.startChunkZ.toString(), numeric = true)
+        startZInput.layoutParams = LinearLayout.LayoutParams(context.dp(72), context.dp(34))
+        startRow.addView(startXInput)
+        startRow.addView(context.tv(" / ", 10.5f, C.INK2))
+        startRow.addView(startZInput)
+        startRow.addView(context.tv(" 区块", 9.5f, C.INK2))
+        rangeCard.addView(startRow)
+        rangeCard.addView(context.helper("起始点仅作为结果的“距起点”距离参考，不影响搜索范围。"))
         col.addView(rangeCard, cardLayoutParams())
         col.addView(context.endHint())
 
@@ -442,6 +459,10 @@ class SearchScreen(
         } else {
             (farmTargetInput.text.toString().toIntOrNull() ?: state.farmTarget).coerceIn(1, 50)
         }
+        val sx = startXInput.text.toString().toIntOrNull() ?: 0
+        val sz = startZInput.text.toString().toIntOrNull() ?: 0
+        state.startChunkX = sx.coerceIn(-30000000, 30000000)
+        state.startChunkZ = sz.coerceIn(-30000000, 30000000)
         state.seed = seed
         state.farmTarget = if (state.mode == 1) target else state.farmTarget
         state.patternTarget = if (state.mode == 0) target else state.patternTarget

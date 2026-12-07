@@ -56,7 +56,10 @@ object RealSearch {
                             maxChunkZ = cz + pr - 1,
                             centerBlockX = (cx + pc / 2) * 16 + 8,
                             centerBlockZ = (cz + pr / 2) * 16 + 8,
-                            distance = hypot((cx + pc / 2).toDouble(), (cz + pr / 2).toDouble()).roundToInt(),
+                            distance = hypot(
+                                (cx + pc / 2).toDouble() - state.startChunkX,
+                                (cz + pr / 2).toDouble() - state.startChunkZ
+                            ).roundToInt(),
                             coveragePercent = 100
                         ))
                     }
@@ -425,7 +428,10 @@ object RealSearch {
                 afkZ = bestZ,
                 farmCenterChunkX = Math.floorDiv(bx, 16),
                 farmCenterChunkZ = Math.floorDiv(bz, 16),
-                distance = hypot(bx.toDouble(), bz.toDouble()).roundToInt()
+                distance = hypot(
+                    bx / 16.0 - state.startChunkX,
+                    bz / 16.0 - state.startChunkZ
+                ).roundToInt()
             ))
             progress(15 + (idx + 1) * 85 / picked.size,
                 "阶段 3/3 · 枚举最佳挂机点", results.size)

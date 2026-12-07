@@ -43,7 +43,7 @@ class ResultsScreen(
         summary.addView(sumRow)
         summary.addView(context.helper(
             if (isFarm) "整个农场平均效率 = 全部 26/10 层加权有效面积的平均值；挂机坐标为源码口径 X/Y/Z"
-            else "窗口坐标均为区块坐标；点击行可在地图上定位"))
+            else "窗口坐标均为区块坐标；“距起点”以搜索页起始点 (${state.startChunkX}, ${state.startChunkZ}) 为参考"))
         col.addView(summary, cardLayoutParams())
 
         val animRows = ArrayList<View>()
@@ -105,7 +105,7 @@ class ResultsScreen(
         text.setPadding(context.dp(8), 0, 0, 0)
         text.addView(context.tv("农场平均效率 ${c.averageEfficiency} · 有效层 ${c.validLayers}/${c.layersTotal} · 硫黄层 ${c.sulfurLayers}",
             11.5f, C.INK, bold = true))
-        text.addView(context.tv("建议挂机坐标 ${c.afkX} / ${c.afkY} / ${c.afkZ} · 农场中心 (${c.farmCenterChunkX}, ${c.farmCenterChunkZ}) · 模拟距离 ${state.simDistance}",
+        text.addView(context.tv("建议挂机坐标 ${c.afkX} / ${c.afkY} / ${c.afkZ} · 农场中心 (${c.farmCenterChunkX}, ${c.farmCenterChunkZ}) · 距起点 ${c.distance} 区块 · 模拟距离 ${state.simDistance}",
             9.5f, C.INK2))
         row.addView(text, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val go = context.outlineButton("地图") { host.showFarmOnMap(index) }
@@ -129,7 +129,7 @@ class ResultsScreen(
         text.orientation = VERTICAL
         text.setPadding(context.dp(8), 0, 0, 0)
         text.addView(context.tv("窗口 (${p.minChunkX}, ${p.minChunkZ}) ~ (${p.maxChunkX}, ${p.maxChunkZ})", 11.5f, C.INK, bold = true))
-        text.addView(context.tv("距中心 ${p.distance} 区块 · 覆盖 ${p.coveragePercent}% · 中心区块 (${p.centerBlockX / 16}, ${p.centerBlockZ / 16})",
+        text.addView(context.tv("距起点 ${p.distance} 区块 · 覆盖 ${p.coveragePercent}% · 中心区块 (${p.centerBlockX / 16}, ${p.centerBlockZ / 16})",
             9.5f, C.INK2))
         row.addView(text, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val go = context.outlineButton("地图") { host.showPatternOnMap(index) }

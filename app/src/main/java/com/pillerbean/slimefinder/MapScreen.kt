@@ -585,7 +585,7 @@ class MapScreen(
                 "农场平均效率 ${c.averageEfficiency} · 有效层 ${c.validLayers}/${c.layersTotal} · 硫黄层 ${c.sulfurLayers}",
                 11.5f, C.INK, bold = true).apply { setPadding(0, context.dp(2), 0, 0) })
             bottomCard.addView(context.tv(
-                "建议挂机坐标 ${c.afkX} / ${c.afkY} / ${c.afkZ} · 农场中心区块 (${c.farmCenterChunkX}, ${c.farmCenterChunkZ}) · 模拟距离 ${state.simDistance}",
+                "建议挂机坐标 ${c.afkX} / ${c.afkY} / ${c.afkZ} · 农场中心区块 (${c.farmCenterChunkX}, ${c.farmCenterChunkZ}) · 距起点 ${c.distance} 区块 · 模拟距离 ${state.simDistance}",
                 9.5f, C.INK2))
             bottomCard.addView(context.tv(
                 "激活范围 24~${if (state.simDistance <= 4) 44 else 128} 格（受区块模拟 mask 限制）",
