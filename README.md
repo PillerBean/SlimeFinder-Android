@@ -2,7 +2,7 @@
 
 SlimeFinder 史莱姆区块查找器的 **Minecraft 基岩版 · 安卓版（功能阉割版）**。
 
-> 状态：**P1 UI 已完成，P2 真实数据接入进行中**（真实史莱姆缓存 / 图案搜索 / 单人农场多层模型 / 群系地图均已在模拟器验证）。
+> 状态：**P1 UI 已完成，P2 真实数据接入进行中**；已发布首个真实数据预览安装包 **v0.3.0 preview（内置缓存 ±1,024 区块）** → [Releases](https://github.com/PillerBean/SlimeFinder-Android/releases/tag/v0.3.0-preview1024)。
 
 ## 与桌面版的关系
 
@@ -24,6 +24,14 @@ SlimeFinder 史莱姆区块查找器的 **Minecraft 基岩版 · 安卓版（功
 | 版本支持 | **15 个正式版版本号**（1.0 … 26.60-26.66，不含 26.20 实验版）；UI 为**无分类折叠列表**（展开即全部、仅版本号） |
 | 单人农场 | v3.16 多层模型：26 层（1.18+）/ 10 层（旧版）、逐层群系过滤（旧版也过滤）、硫方怪折算、模拟距离 mask、AFK 点枚举；**可调参数：目标数量 + 模拟距离**；显示**整个农场平均效率**（权重）并按其排序；挂机点为绝对坐标 X/Y/Z |
 | 发布 | GitHub Releases 分发 APK（单文件上限 2GiB） |
+
+## 预览版下载（v0.3.0-preview1024）
+
+- Release：<https://github.com/PillerBean/SlimeFinder-Android/releases/tag/v0.3.0-preview1024>
+- APK：`SlimeFinder-Android-0.3.0-preview1024.apk`（2.21 MB，minSdk 21）
+- SHA256：`7c7abaaad54fe6be8c272270b18dff247cec5480ba206d155982b8facdb9410c`（同页有 `SHA256SUMS-v0.3.0-preview1024.txt`）
+- 内置史莱姆缓存 **±1,024 区块**；真实判定/图案搜索/单人农场多层模型/群系地图均已接入；后续发布 ±65,536 全量缓存包。
+- 详情与已知限制见 [release notes](docs/release_notes/v0.3.0-preview1024.md)。
 
 ## 开发进度与本地运行
 

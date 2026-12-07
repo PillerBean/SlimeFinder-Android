@@ -30,9 +30,9 @@ class SettingsScreen(
         val world = RealData.world
         cache.addView(context.tv(
             if (world != null)
-                "范围 ±16,384 区块（开发缓存）· 瓦片 512×512 · zlib · 已加载"
+                "范围 ±${world.radiusChunks} 区块（内置缓存）· 瓦片 512×512 · zlib · 已加载"
             else
-                "内置缓存加载失败：将回退模拟数据（P2 开发期）",
+                "内置缓存加载失败：将回退模拟数据",
             10.5f, C.INK2))
         cache.addView(context.tv(
             "JNI: cubiomes-bedrock " + (if (Native.available) "已加载" else "不可用") +
@@ -53,7 +53,7 @@ class SettingsScreen(
         // 关于
         val about = context.card()
         about.addView(context.tv("关于", 13f, C.INK, bold = true))
-        about.addView(infoRow("版本", "0.2.0-alpha1（P2 真实数据）"))
+        about.addView(infoRow("版本", "0.3.0（内置缓存 ±1,024 预览）"))
         about.addView(infoRow("来源", "SlimeFinder (PillerBean)"))
         about.addView(infoRow("许可证", "PolyForm Noncommercial 1.0.0"))
         about.addView(infoRow("版本支持", "15 个正式版版本号（1.0–26.66）"))

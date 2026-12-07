@@ -332,7 +332,8 @@ class MapScreen(
     init {
         orientation = VERTICAL
         setBackgroundColor(C.BG)
-        addView(context.appBar("地图", "种子 ${state.seed.ifBlank { "—" }} · ${BEDROCK_VERSIONS[state.versionIndex]} · 缓存 ±16,384",
+        val cacheRadius = RealData.world?.radiusChunks ?: 0
+        addView(context.appBar("地图", "种子 ${state.seed.ifBlank { "—" }} · ${BEDROCK_VERSIONS[state.versionIndex]} · 缓存 ±$cacheRadius",
             right = context.iconButton("?") { host.toast("P1 模拟地图：拖拽平移 / 双指缩放 / 双击放大；点击标记查看详情") }))
 
         val frame = FrameLayout(context)

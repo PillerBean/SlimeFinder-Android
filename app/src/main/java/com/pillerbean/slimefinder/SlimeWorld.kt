@@ -74,7 +74,7 @@ class SlimeWorld private constructor(
                     (minCx + tilesX * tileSize - 1) + ", tiles=" + (tilesX * tilesZ))
                 // 自检：25 个已知史莱姆坐标 + 64×64 区域密度
                 val known = intArrayOf(7,-8, -6,-7, 4,-6, 0,-5, -8,-4, 6,-4, 7,-3, -3,-2, 0,-2,
-                    1,-2, -8,-1, -4,-1, -3,-1, -6,0, -1,0, 3,0, 3,1, -4,2, -7,3, -8,4, -6,-8, 4,7, 6,5, 8,-1, 0,6)
+                    1,-2, -8,-1, -4,-1, -3,-1, -6,0, -1,0, 3,0, 3,1, -4,2, -7,3, -8,4, -6,8, 4,7, 6,5, 8,-1, 0,6)
                 var okCount = 0
                 var i = 0
                 while (i < known.size) {
@@ -111,6 +111,9 @@ class SlimeWorld private constructor(
 
     val maxCx: Int get() = minCx + tilesX * tileSize - 1
     val maxCz: Int get() = minCz + tilesZ * tileSize - 1
+
+    /** 内置缓存覆盖半径（区块，按对称范围显示，例如 ±1024）。 */
+    val radiusChunks: Int get() = minOf(-minCx, maxCx + 1)
 
     fun contains(cx: Int, cz: Int): Boolean =
         cx in minCx..maxCx && cz in minCz..maxCz

@@ -13,11 +13,13 @@ _env_probe/gen/
 tools/cachegen/out/
 
 # 产物
+dist/
 *.apk
 *.aab
 *.ap_
 *.dex
 *.keystore
+keystore.properties
 *.jks
 *.pack
 *.bin
@@ -27,6 +29,7 @@ _env_probe/downloads/
 **/jniLibs/**/*.so
 
 # 测试临时截图/导出
+_env_probe/release_*.png
 _env_probe/dual_*.png
 _env_probe/bake_*.png
 _env_probe/keypad*.png

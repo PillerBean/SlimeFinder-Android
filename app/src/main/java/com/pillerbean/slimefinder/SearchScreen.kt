@@ -157,7 +157,7 @@ class SearchScreen(
         rangeTitle.addView(context.tv("搜索范围", 13f, C.INK, bold = true))
         val sp2 = View(context)
         rangeTitle.addView(sp2, LinearLayout.LayoutParams(0, 1, 1f))
-        rangeTitle.addView(context.tv("内置覆盖 ±65,536 区块", 9.5f, C.INK2))
+        rangeTitle.addView(context.tv("内置覆盖 ±${RealData.world?.radiusChunks ?: 0} 区块", 9.5f, C.INK2))
         rangeCard.addView(rangeTitle)
         val chips = context.row()
         chips.setPadding(0, context.dp(7), 0, 0)

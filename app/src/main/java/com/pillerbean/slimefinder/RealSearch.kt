@@ -107,7 +107,9 @@ object RealSearch {
         val floorStart = if (modern) -64 else 0
         val inner = 24
         val outer = if (state.simDistance <= 4) 44 else 128
-        val rangeChunks = state.farmRange.coerceIn(64, 4096)
+        val cacheRadius = world.radiusChunks
+        val maxFarmChunks = ((cacheRadius * 16 - outer) / 16).coerceAtLeast(64)
+        val rangeChunks = state.farmRange.coerceIn(64, maxFarmChunks)
         val rangeBlocks = rangeChunks * 16
 
         // 1) 候选初筛：网格扫描 + 环带史莱姆覆盖
