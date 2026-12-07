@@ -29,6 +29,7 @@ _env_probe/downloads/
 **/jniLibs/**/*.so
 
 # 测试临时截图/导出
+_env_probe/coarse_*.png
 _env_probe/alg_*.png
 _env_probe/sw_*.png
 _env_probe/pan_ring_*.png

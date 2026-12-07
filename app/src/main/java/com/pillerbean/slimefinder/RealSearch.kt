@@ -156,36 +156,116 @@ object RealSearch {
         val rangeChunks = state.farmRange.coerceIn(64, maxFarmChunks)
         val rangeBlocks = rangeChunks * 16
 
-        // 1) 候选初筛：网格扫描 + 环带史莱姆覆盖（区块中心近似，快速）
-        var step = max(64, 2 * rangeBlocks / 64)
-        step = (step / 16) * 16
-        var gridN = (2 * rangeBlocks / step + 1).toLong()
-        while (gridN * gridN > 20000) {
-            step += 64
-            gridN = (2 * rangeBlocks / step + 1).toLong()
-        }
-        val coarse = ArrayList<Triple<Int, Int, Int>>()
-        val totalCells = (gridN * gridN).toDouble()
-        var scanned = 0L
-        var bz = -rangeBlocks
-        while (bz <= rangeBlocks) {
+        // 1) 区块级卷积粗扫（参照桌面 AfkPlanner::planChunkCoarse）：
+        //    环带核 × 4 个子偏移 + 区块占用图，粗扫后对候选做多子偏移评估，再做 1 格局部精修。
+        val k = (outer + 15) / 16
+        val kk = 2 * k + 1
+        val occOriginX = -rangeChunks - k
+        val occOriginZ = -rangeChunks - k
+        val occW = 2 * rangeChunks + 2 * k + 1
+        val occ = ByteArray(occW * occW)
+        val totalOcc = occW.toLong() * occW
+        var occDone = 0L
+        for (cz in occOriginZ until occOriginZ + occW) {
             if (cancelled()) return emptyList()
-            var bx = -rangeBlocks
-            while (bx <= rangeBlocks) {
-                val cov = ringCoverage(world, bx, bz, inner, outer)
-                if (cov > 0) coarse.add(Triple(bx, bz, cov))
-                scanned++
-                bx += step
+            val row = (cz - occOriginZ) * occW
+            for (cx in occOriginX until occOriginX + occW) {
+                if (world.contains(cx, cz) && world.isSlime(cx, cz)) {
+                    occ[row + (cx - occOriginX)] = 1
+                }
             }
-            progress(((scanned / totalCells) * 15).toInt().coerceIn(0, 15),
-                "阶段 1/3 · 环带覆盖初筛", coarse.size)
-            bz += step
+            occDone += occW
+            if ((cz and 127) == 0) {
+                progress((occDone * 8 / totalOcc).toInt().coerceIn(0, 8),
+                    "阶段 1/3 · 构建区块占用图", 0)
+            }
         }
-        if (coarse.isEmpty()) return emptyList()
-        coarse.sortByDescending { it.third }
+
+        // 4 套子偏移核（候选点位于区块内 0/8 偏移）+ 求和核
+        val kernSum = IntArray(kk * kk)
+        val subOffsets = arrayOf(intArrayOf(0, 0), intArrayOf(8, 0), intArrayOf(0, 8), intArrayOf(8, 8))
+        val outer2 = outer.toDouble() * outer
+        val inner2 = inner.toDouble() * inner
+        for (so in subOffsets) {
+            val sx = so[0]
+            val sz = so[1]
+            for (dj in -k..k) {
+                for (di in -k..k) {
+                    var cnt = 0
+                    for (bz in 0 until 16) {
+                        for (bx in 0 until 16) {
+                            val dx = di * 16.0 + bx - sx + 0.5
+                            val dz = dj * 16.0 + bz - sz + 0.5
+                            val d2 = dx * dx + dz * dz
+                            if (d2 <= outer2 && d2 >= inner2) cnt++
+                        }
+                    }
+                    kernSum[(dj + k) * kk + (di + k)] += cnt
+                }
+            }
+        }
+
+        // 粗扫步长：候选点数预算 ~12 万
+        var stride = 1
+        while (true) {
+            val side = 2 * rangeChunks / stride + 1
+            if (side.toLong() * side <= 120000L) break
+            stride++
+        }
+        val hits = ArrayList<Triple<Int, Int, Int>>()
+        var cz = -rangeChunks
+        var scannedRows = 0L
+        val totalRows = (2L * rangeChunks / stride + 1)
+        while (cz <= rangeChunks) {
+            if (cancelled()) return emptyList()
+            var cx = -rangeChunks
+            while (cx <= rangeChunks) {
+                var score = 0
+                for (dj in -k..k) {
+                    val occRow = (cz + dj - occOriginZ) * occW + (cx - k - occOriginX)
+                    val krow = (dj + k) * kk
+                    var di = -k
+                    while (di <= k) {
+                        if (occ[occRow + di + k] != 0.toByte()) score += kernSum[krow + di + k]
+                        di++
+                    }
+                }
+                if (score > 0) hits.add(Triple(score, cx, cz))
+                cx += stride
+            }
+            scannedRows++
+            if ((scannedRows and 7L) == 0L) {
+                progress(8 + (scannedRows * 7 / max(1L, totalRows)).toInt().coerceIn(0, 7),
+                    "阶段 1/3 · 区块级卷积粗扫", hits.size)
+            }
+            cz += stride
+        }
+        if (hits.isEmpty()) return emptyList()
+        hits.sortByDescending { it.first }
+
         val poolLimit = min(48, max(24, state.farmTarget * 3))
+        val seedLimit = min(hits.size, max(400, poolLimit * 24))
+        val seedCands = ArrayList<Triple<Int, Int, Int>>(seedLimit)
+        for (i in 0 until seedLimit) {
+            val h = hits[i]
+            var bestCov = -1
+            var bestBx = h.second * 16
+            var bestBz = h.third * 16
+            for (so in subOffsets) {
+                val bx = h.second * 16 + so[0]
+                val bz = h.third * 16 + so[1]
+                val cov = ringCoverage(world, bx, bz, inner, outer)
+                if (cov > bestCov) {
+                    bestCov = cov
+                    bestBx = bx
+                    bestBz = bz
+                }
+            }
+            seedCands.add(Triple(bestBx, bestBz, bestCov))
+        }
+        seedCands.sortByDescending { it.third }
         val picked = ArrayList<Triple<Int, Int, Int>>()
-        for (c in coarse) {
+        for (c in seedCands) {
             var ok = true
             for (p in picked) {
                 val dx = (c.first - p.first).toLong()
@@ -197,6 +277,7 @@ object RealSearch {
                 if (picked.size >= poolLimit) break
             }
         }
+        if (picked.isEmpty()) return emptyList()
 
         if (Native.available) {
             Native.setWorld(seed, versionLabel)
