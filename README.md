@@ -73,9 +73,9 @@ SlimeFinder 桌面版的 **Minecraft 基岩版 · 安卓移植版**（仅基岩�
 | **最新测试版（Latest）** | <https://github.com/PillerBean/SlimeFinder-Android/releases/latest> |
 | **全部版本 / 历史版本** | <https://github.com/PillerBean/SlimeFinder-Android/releases>（带 `Pre-release` 标记的是测试版） |
 
-- 当前版本：**v0.5.2**（测试版，`versionCode 8`）；
-- 文件：`SlimeFinder-Android-0.5.2-preview4096.apk`，约 **6.9 MB**；
-- SHA256：`6f2171694ef61c265f985200d6a939d31c60f0878d470c90282e7ea6d99d0161`（同页 `SHA256SUMS-v0.5.2-preview4096.txt` 可校验）；
+- 当前版本：**v0.5.3**（测试版，`versionCode 9`）；
+- 文件：`SlimeFinder-Android-0.5.3-preview4096.apk`，约 **6.9 MB**；
+- SHA256：`142cf9668709b3f9bde1bf7af4851052cd7349ff44cacad280c8ad145c99d04f`（同页 `SHA256SUMS-v0.5.3-preview4096.txt` 可校验）；
 - 分发方式：仅 GitHub Releases，无 Google Play/其他商店版本。
 
 ## 快速开始
@@ -170,9 +170,9 @@ gradle assembleRelease
 
 ## 版本与发布规则
 
-- 版本号以 `app/build.gradle` 的 `versionName` / `versionCode` 为唯一来源（当前 `0.5.2` / `8`）；
+- 版本号以 `app/build.gradle` 的 `versionName` / `versionCode` 为唯一来源（当前 `0.5.3` / `9`）；
 - 发布使用 GitHub Releases，素材为 `SlimeFinder-Android-<version>.apk` + `SHA256SUMS-<version>.txt`；
-- 测试版 tag 形如 `v0.5.2-preview4096`；正式版由发布者手动控制 Latest；
+- 测试版 tag 形如 `v0.5.3-preview4096`；正式版由发布者手动控制 Latest；
 - 每次发版同步更新 [release notes](docs/release_notes/) 与本 README 下载信息。
 
 ## 许可与来源
