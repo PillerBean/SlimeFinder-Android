@@ -167,7 +167,7 @@ S2 = """
     <div class="row" style="margin-top:0"><div class="input"><span class="ph">输入基岩版世界种子</span></div><div class="btn">随机</div></div></div>
   <div class="card"><div class="row" style="margin-top:0"><div class="label">游戏版本</div>
       <div class="input">26.60-26.66（最新）<span style="margin-left:auto;">▾</span></div></div>
-    <div class="helper">支持全部基岩版本（16 个版本组）；点按展开/收起折叠版本列表（按大版本分组）。</div></div>
+    <div class="helper">点按展开/收起版本列表（仅正式版版本号，无分类）。</div></div>
   <div class="seg"><div class="item on">图案搜索</div><div class="item">单人农场</div></div>
   <div class="card"><div class="card-title">目标图案 <span class="hint">三色格</span></div>
     <div class="row" style="margin-top:0">
@@ -197,7 +197,7 @@ S3 = """
     <div class="row" style="margin-top:0"><div class="input mono">123456789</div><div class="btn">随机</div></div></div>
   <div class="card"><div class="row" style="margin-top:0"><div class="label">游戏版本</div>
       <div class="input">26.60-26.66（最新）<span style="margin-left:auto;">▾</span></div></div>
-    <div class="helper">版本决定层数、三维群系、硫方怪与刷怪半径；点按展开折叠版本列表。</div></div>
+    <div class="helper">点按展开/收起版本列表（仅正式版版本号）；选中后显示机制提示。</div></div>
   <div class="seg"><div class="item">图案搜索</div><div class="item on">单人农场</div></div>
   <div class="card"><div class="card-title">农场参数 <span class="hint">可调整 2 项</span></div>
     <div class="row" style="margin-top:0"><div class="label">目标数量</div><div class="input small mono">10</div><span class="input-unit">个（1–50）</span></div>
@@ -365,30 +365,32 @@ S8 = """
 """
 
 
-# ---------- 9. 版本折叠列表（展开态） ----------
+# ---------- 9. 版本折叠列表（展开态，仅正式版版本号、无分类） ----------
 S9 = """
-<div class="appbar"><div><span class="title">查找</span><span class="sub">版本折叠列表（展开态）</span></div>
+<div class="appbar"><div><span class="title">查找</span><span class="sub">版本列表（展开态）</span></div>
   <div class="actions"><div class="iconbtn">?</div></div></div>
 <div class="content scroll">
   <div class="card"><div class="card-title">世界种子 <span class="hint">64 位整数</span></div>
     <div class="row" style="margin-top:0"><div class="input mono">123456789</div><div class="btn">随机</div></div></div>
   <div class="card" style="padding-bottom:6px;">
     <div class="row" style="margin-top:0"><div class="label">游戏版本</div>
-      <div class="input">26.60-26.66（最新）<span style="margin-left:auto;">▴</span></div></div>
+      <div class="input">26.60-26.66<span style="margin-left:auto;">▴</span></div></div>
     <div style="margin-top:8px;border-top:1px solid #E7EEE7;">
-      <div class="row" style="margin-top:8px;justify-content:space-between;"><div style="font-size:12px;font-weight:700;">26.x</div><div style="font-size:11px;color:#2F6B45;">▾</div></div>
-      <div class="list" style="margin-top:6px;">
-        <div class="item" style="border-color:#2F6B45;background:#E8F1E9;"><div class="main"><div class="l1">26.60-26.66 <span class="badge green">最新</span></div><div class="l2">26.30+ 硫方怪；1.18+ 26 层</div></div><div class="go">✓</div></div>
-        <div class="item"><div class="main"><div class="l1">26.40-26.50</div><div class="l2">硫方怪竞争、26 层</div></div><div class="go">选择</div></div>
-        <div class="item"><div class="main"><div class="l1">26.30</div><div class="l2">首个正式版硫方怪竞争</div></div><div class="go">选择</div></div>
-        <div class="item"><div class="main"><div class="l1">26.20 <span class="badge" style="border-color:#B7791F;color:#B7791F;">实验</span></div><div class="l2">无硫方怪竞争</div></div><div class="go">选择</div></div>
+      <div class="list" style="margin-top:8px;">
+        <div class="item" style="border-color:#2F6B45;background:#E8F1E9;"><div class="main"><div class="l1">26.60-26.66</div></div><div class="go">✓</div></div>
+        <div class="item"><div class="main"><div class="l1">26.40-26.50</div></div></div>
+        <div class="item"><div class="main"><div class="l1">26.30</div></div></div>
+        <div class="item"><div class="main"><div class="l1">1.21.60-26.10</div></div></div>
+        <div class="item"><div class="main"><div class="l1">1.21.50</div></div></div>
+        <div class="item"><div class="main"><div class="l1">1.20-1.21</div></div></div>
+        <div class="item"><div class="main"><div class="l1">1.19</div></div></div>
+        <div class="item"><div class="main"><div class="l1">1.18</div></div></div>
+        <div class="item"><div class="main"><div class="l1">1.16-1.17.30</div></div></div>
+        <div class="item"><div class="main"><div class="l1">1.14</div></div></div>
       </div>
-      <div class="row" style="margin-top:8px;justify-content:space-between;border-top:1px solid #E7EEE7;padding-top:8px;"><div style="font-size:12px;font-weight:700;">1.21</div><div style="font-size:11px;color:#2F6B45;">▸</div></div>
-      <div class="row" style="margin-top:8px;justify-content:space-between;"><div style="font-size:12px;font-weight:700;">1.20 / 1.19</div><div style="font-size:11px;color:#2F6B45;">▸</div></div>
-      <div class="row" style="margin-top:8px;justify-content:space-between;"><div style="font-size:12px;font-weight:700;">1.18</div><div style="font-size:11px;color:#2F6B45;">▸</div></div>
-      <div class="row" style="margin-top:8px;justify-content:space-between;"><div style="font-size:12px;font-weight:700;">旧版（1.0–1.17.30）<span class="badge">旧版</span></div><div style="font-size:11px;color:#2F6B45;">▸</div></div>
+      <div class="helper">仅显示正式版版本号（15 个，不含 26.20 实验版）；向下滚动查看 1.13 以前。</div>
     </div>
-    <div class="helper">版本决定层数（1.18+ 26 层 / 旧版 10 层）、三维群系、硫方怪与刷怪半径；史莱姆区块判定与版本无关。1.11.1–1.11.2、1.12–1.16.0 有史莱姆不刷风险。</div>
+    <div class="helper">选中后显示机制提示：1.18+ 26 层/三维群系；&lt;1.18 10 层/2D 群系（仍按群系过滤）；26.30+ 硫方怪竞争。</div>
   </div>
 </div>
 """
