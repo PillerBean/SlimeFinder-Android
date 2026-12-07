@@ -3,7 +3,7 @@
 SlimeFinder 史莱姆区块查找器的 **Minecraft 基岩版 · 安卓版（功能阉割版）**。
 应用名：**SlimeFinder**；图标：史莱姆方块（mipmap 48–192px，v0.3.1 发布后提交）。
 
-> 状态：**P1 UI 已完成，P2 真实数据接入进行中**；已发布测试安装包 **v0.5.0 preview（内置 ±4096 缓存）** → [Releases](https://github.com/PillerBean/SlimeFinder-Android/releases/tag/v0.5.0-preview4096)。
+> 状态：**P1 UI 已完成，P2 真实数据接入进行中**；已发布测试安装包 **v0.5.1 preview（启动页可选生成大缓存 · 内置 ±4096）** → [Releases](https://github.com/PillerBean/SlimeFinder-Android/releases/tag/v0.5.1-preview4096)。
 
 ## 与桌面版的关系
 
@@ -26,14 +26,14 @@ SlimeFinder 史莱姆区块查找器的 **Minecraft 基岩版 · 安卓版（功
 | 单人农场 | v3.16 多层模型：26 层（1.18+）/ 10 层（旧版）、逐层群系过滤（旧版也过滤）、硫方怪折算、模拟距离 mask、AFK 点枚举；**可调参数：目标数量 + 模拟距离**；显示**整个农场平均效率**（权重）并按其排序；挂机点为绝对坐标 X/Y/Z |
 | 发布 | GitHub Releases 分发 APK（单文件上限 2GiB） |
 
-## 预览版下载（v0.5.0-preview4096）
+## 预览版下载（v0.5.1-preview4096）
 
-- Release：<https://github.com/PillerBean/SlimeFinder-Android/releases/tag/v0.5.0-preview4096>
-- APK：`SlimeFinder-Android-0.5.0-preview4096.apk`（6.9 MB，minSdk 21）
-- SHA256：`671abf19ef91ea7f6dd97616fef41f8af768f789bd65333ddba033bb4439f917`（同页 `SHA256SUMS-v0.5.0-preview4096.txt`）
-- **内置缓存档位：±1024 / ±4096（首次启动选择构建，默认 ±4096）**；±16384 / ±65536 未内置（档位灰显）。
-- 启动强制缓存校验、搜索范围档位、双排序、地图候选切换/坐标刻度、关于链接、GitHub 检查更新等。
-- 详情与已知限制见 [release notes](docs/release_notes/v0.5.0-preview4096.md)。
+- Release：<https://github.com/PillerBean/SlimeFinder-Android/releases/tag/v0.5.1-preview4096>
+- APK：`SlimeFinder-Android-0.5.1-preview4096.apk`（6.91 MB，minSdk 21）
+- SHA256：`c8f0c0daec6f2477938f2dfe4b0a179d86161c0d61ace82bfb0d3a9b8245469d`（同页 `SHA256SUMS-v0.5.1-preview4096.txt`）
+- 启动缓存页可选 **±1024/±4096（内置即时）或 ±16384/±65536（设备本地生成）**，默认 ±4096；
+- 三条阶段进度条 + 真实速度数据、SecureRandom 随机种子、双排序、地图候选切换、GitHub 检查更新等。
+- 详情与已知限制见 [release notes](docs/release_notes/v0.5.1-preview4096.md)。
 
 ## 缓存启动校验（开发中，未发布）
 
