@@ -284,7 +284,7 @@ fun Context.toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).s
 
 /** 通用竖直滚动容器（内容区底色）。 */
 fun Context.scrollColumn(): Pair<ScrollView, LinearLayout> {
-    val scroll = ScrollView(this)
+    val scroll = BounceScrollView(this)
     scroll.isFillViewport = false
     scroll.setBackgroundColor(C.BG)
     val col = LinearLayout(this)
@@ -366,4 +366,66 @@ fun animateExpand(view: View, show: Boolean, duration: Long = 180, onEnd: (() ->
         })
         anim.start()
     }
+}
+/**
+ * 页面滚动容器：
+ *  - 关闭系统 overscroll（Android 12+ 拉伸效果在过度拉伸时会跳变）；
+ *  - 改为有上限的自绘回弹（最多 52dp，松手平滑回位），保留“到底了”的反馈；
+ *  - 不做无上限拉伸，因此不会出现拉伸过量后画面突变。
+ */
+class BounceScrollView(context: Context) : ScrollView(context) {
+    private var overscroll = 0f
+    private var lastY = 0f
+    private val maxStretch = context.dp(52).toFloat()
+
+    init {
+        overScrollMode = View.OVER_SCROLL_NEVER
+    }
+
+    private fun content(): View? = if (childCount > 0) getChildAt(0) else null
+
+    private fun springBack() {
+        overscroll = 0f
+        content()?.animate()?.translationY(0f)?.setDuration(160)
+            ?.setInterpolator(android.view.animation.DecelerateInterpolator())?.start()
+    }
+
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                lastY = ev.y
+                overscroll = 0f
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dy = ev.y - lastY
+                lastY = ev.y
+                val atBottom = !canScrollVertically(1)
+                val atTop = !canScrollVertically(-1)
+                if (overscroll != 0f) {
+                    // 回弹过程中继续跟随手指，反向拖动会自然收回
+                    overscroll = (overscroll + dy * 0.45f).coerceIn(-maxStretch, maxStretch)
+                    content()?.translationY = overscroll
+                    return true
+                }
+                val pullingPastBottom = dy < 0 && atBottom
+                val pullingPastTop = dy > 0 && atTop
+                if (pullingPastBottom || pullingPastTop) {
+                    overscroll = (dy * 0.45f).coerceIn(-maxStretch, maxStretch)
+                    content()?.translationY = overscroll
+                    return true
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (overscroll != 0f) springBack()
+            }
+        }
+        return super.onTouchEvent(ev)
+    }
+}
+/** 内容尾部提示（配合 BounceScrollView：到达底部时明确提示，不再依赖系统拉伸）。 */
+fun Context.endHint(text: String = "— 已经到底 —"): TextView {
+    val t = tv(text, 9f, C.INK3)
+    t.gravity = Gravity.CENTER
+    t.setPadding(0, dp(10), 0, dp(8))
+    return t
 }

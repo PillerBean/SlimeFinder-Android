@@ -75,6 +75,7 @@ class ResultsScreen(
             }
         }
         col.addView(context.helper("老版本提示：1.11.1–1.11.2、1.12–1.16.0 存在史莱姆不刷/异常问题；26.20 为实验版（当前列表不含）。"))
+        col.addView(context.endHint())
 
         if (count > 0) {
             val footer = LinearLayout(context)

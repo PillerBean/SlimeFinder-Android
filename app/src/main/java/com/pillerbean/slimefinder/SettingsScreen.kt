@@ -60,6 +60,7 @@ class SettingsScreen(
         maint.addView(clear)
         col.addView(maint, cardLayoutParams())
 
+        col.addView(context.endHint())
         val footer = context.tv("源码公开 · 非商业使用 · 无导出功能 · 群系数据 cubiomes-bedrock (MIT)", 9f, C.INK3)
         footer.setPadding(0, context.dp(6), 0, context.dp(10))
         col.addView(footer)

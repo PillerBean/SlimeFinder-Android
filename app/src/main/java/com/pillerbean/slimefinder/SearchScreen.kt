@@ -207,6 +207,7 @@ class SearchScreen(
             }
         }
         col.addView(rangeCard, cardLayoutParams())
+        col.addView(context.endHint())
 
         // 底部操作
         val footer = LinearLayout(context)
