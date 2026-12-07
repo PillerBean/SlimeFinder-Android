@@ -5,7 +5,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-typealias Progress = (percent: Int, stage: String, found: Int) -> Unit
+typealias Progress = (stage: Int, stagePercent: Int, found: Int, scanned: Long, detail: String) -> Unit
 
 /** 真实数据搜索：图案搜索 + 单人农场（v3.16 多层模型，口径对齐桌面 BedrockFarm）。 */
 object RealSearch {
@@ -25,6 +25,7 @@ object RealSearch {
         val radius = state.patternRange.coerceIn(16, 65536)
         val matches = ArrayList<PatternWindow>()
         var doneCells = 0L
+        var totalScanned = 0L
         rotations.forEachIndexed { rot, pat ->
             val pr = pat.size
             val pc = pat[0].size
@@ -43,9 +44,10 @@ object RealSearch {
             val rotSpan = max(1L, (maxCx - minCx + 1).toLong() * (maxCz - minCz + 1))
             doneCells = 0L
             for (cz in minCz..maxCz) {
-                if (cancelled()) return finishPattern(matches, state, world)
+                if (cancelled()) return finishPattern(matches, state, world, progress, totalScanned)
                 for (cx in minCx..maxCx) {
                     doneCells++
+                    totalScanned++
                     if (!world.isSlime(cx + anchorC, cz + anchorR)) continue
                     if (matchAt(world, pat, cx, cz)) {
                         matches.add(PatternWindow(
@@ -67,26 +69,31 @@ object RealSearch {
                 if ((cz and 63) == 0) {
                     val local = (doneCells * 100 / rotSpan).toInt().coerceIn(0, 100)
                     val pct = ((rot * 100 + local) / rotations.size).coerceIn(0, 99)
-                    progress(pct, if (rot > 0) "阶段 2/3 · 旋转变体 $rot" else "阶段 1/3 · 比对图案",
-                        matches.size)
+                    progress(0, pct, matches.size, totalScanned, "比对图案 / 旋转变体 $rot")
                 }
             }
         }
-        progress(99, "阶段 3/3 · 过滤河流/不可刷群系", matches.size)
-        return finishPattern(matches, state, world)
+        progress(0, 100, matches.size, totalScanned, "比对图案")
+        return finishPattern(matches, state, world, progress, totalScanned)
     }
 
     /** 桌面 BedrockRiverFilter 同口径：窗口中心 (x,z) 在 Y=38 处 river / 权重 0 群系剔除，frozen_river 保留。 */
     private fun finishPattern(matches: List<PatternWindow>, state: AppState,
-                              world: SlimeWorld): List<PatternWindow> {
+                              world: SlimeWorld, progress: Progress,
+                              scanned: Long): List<PatternWindow> {
         val (_, hasSulfur, _) = versionInfo(state.versionIndex)
         var kept: List<PatternWindow> = matches
+        progress(1, 0, matches.size, scanned, "过滤河流/不可刷群系")
         if (Native.available && matches.isNotEmpty()) {
             val seed = state.seed.toLongOrNull()
             if (seed != null) {
                 Native.setWorld(seed, BEDROCK_VERSIONS[state.versionIndex])
                 val filtered = ArrayList<PatternWindow>(matches.size)
-                for (m in matches) {
+                matches.forEachIndexed { mi, m ->
+                    if ((mi and 31) == 0) {
+                        progress(1, mi * 100 / matches.size, matches.size, scanned,
+                            "过滤河流/不可刷群系 $mi/${matches.size}")
+                    }
                     val id = try {
                         Native.biomeAt(m.centerBlockX, 38, m.centerBlockZ)
                     } catch (t: Throwable) {
@@ -94,14 +101,14 @@ object RealSearch {
                     }
                     if (id < 0) {
                         filtered.add(m)
-                        continue
+                        return@forEachIndexed
                     }
                     val w = try {
                         Native.bedrockWeight(id, hasSulfur)
                     } catch (t: Throwable) {
                         1.0
                     }
-                    if (id == 7 || w <= 0.0) continue // river 或 蘑菇岛/深暗等 0 权重
+                    if (id == 7 || w <= 0.0) return@forEachIndexed // river 或 蘑菇岛/深暗等 0 权重
                     filtered.add(m)
                 }
                 kept = filtered
@@ -109,10 +116,13 @@ object RealSearch {
                     (matches.size - filtered.size) + " removed")
             }
         }
-        return kept.distinctBy { it.minChunkX to it.minChunkZ }
+        progress(1, 100, matches.size, scanned, "过滤河流/不可刷群系完成")
+        val out = kept.distinctBy { it.minChunkX to it.minChunkZ }
             .sortedBy { it.distance }
             .take(state.patternTarget)
             .mapIndexed { i, p -> p.copy(rank = i + 1) }
+        progress(2, 100, out.size, scanned, "排序并输出结果")
+        return out
     }
 
     private fun matchAt(world: SlimeWorld, pat: Array<IntArray>, left: Int, top: Int): Boolean {
@@ -161,6 +171,7 @@ object RealSearch {
 
         val poolLimit = min(48, max(24, state.farmTarget * 3))
         val picked = ArrayList<Triple<Int, Int, Int>>()
+        var coarseScanned = 0L
         if (rangeChunks <= 2048) {
             // 1) 区块级卷积粗扫（参照桌面 AfkPlanner::planChunkCoarse）：
             //    环带核 × 4 个子偏移 + 区块占用图，粗扫后对候选做多子偏移评估，再做 1 格局部精修。
@@ -181,9 +192,10 @@ object RealSearch {
                     }
                 }
                 occDone += occW
+                coarseScanned += occW
                 if ((cz and 127) == 0) {
-                    progress((occDone * 8 / totalOcc).toInt().coerceIn(0, 8),
-                        "阶段 1/3 · 构建区块占用图", 0)
+                    progress(0, (occDone * 100 / totalOcc).toInt().coerceIn(0, 100),
+                        0, coarseScanned, "构建区块占用图")
                 }
             }
 
@@ -235,12 +247,13 @@ object RealSearch {
                         }
                     }
                     if (score > 0) hits.add(Triple(score, cx, cz))
+                    coarseScanned++
                     cx += stride
                 }
                 scannedRows++
                 if ((scannedRows and 7L) == 0L) {
-                    progress(8 + (scannedRows * 7 / max(1L, totalRows)).toInt().coerceIn(0, 7),
-                        "阶段 1/3 · 区块级卷积粗扫", hits.size)
+                    progress(0, (scannedRows * 100 / max(1L, totalRows)).toInt().coerceIn(0, 100),
+                        hits.size, coarseScanned, "区块级卷积粗扫")
                 }
                 cz += stride
             }
@@ -298,12 +311,13 @@ object RealSearch {
                 while (bx <= rangeBlocks) {
                     val cov = ringCoverage(world, bx, bz, inner, outer)
                     if (cov > 0) coarse.add(Triple(bx, bz, cov))
+                    coarseScanned++
                     bx += step
                 }
                 rows++
                 if ((rows and 3L) == 0L) {
-                    progress((rows * 15 / max(1L, totalRows)).toInt().coerceIn(0, 15),
-                        "阶段 1/3 · 大范围网格粗扫", coarse.size)
+                    progress(0, (rows * 100 / max(1L, totalRows)).toInt().coerceIn(0, 100),
+                        coarse.size, coarseScanned, "大范围网格粗扫")
                 }
                 bz += step
             }
@@ -339,7 +353,9 @@ object RealSearch {
             val bz = refined.second
             val ring = exactRingChunks(world, bx, bz, inner, outer)
             if (ring.isEmpty()) {
-                progress(15 + (idx + 1) * 85 / picked.size, "阶段 2/3 · 逐层群系与权重", results.size)
+                val sp = (idx + 1) * 100 / picked.size
+                progress(1, sp, results.size, coarseScanned + (idx + 1), "逐层群系与权重")
+                progress(2, sp, results.size, coarseScanned + (idx + 1), "枚举最佳挂机点")
                 return@forEachIndexed
             }
             val layers = ArrayList<FarmLayer>(layersN)
@@ -373,9 +389,13 @@ object RealSearch {
                 if (cancelled()) return@forEachIndexed
             }
             if (validLayers == 0) {
-                progress(15 + (idx + 1) * 85 / picked.size, "阶段 2/3 · 逐层群系与权重", results.size)
+                val sp = (idx + 1) * 100 / picked.size
+                progress(1, sp, results.size, coarseScanned + (idx + 1), "逐层群系与权重")
+                progress(2, sp, results.size, coarseScanned + (idx + 1), "枚举最佳挂机点")
                 return@forEachIndexed
             }
+            progress(1, (idx + 1) * 100 / picked.size, results.size, coarseScanned + (idx + 1),
+                "逐层群系与权重（候选 ${idx + 1}/${picked.size}）")
 
             val inner2 = inner.toDouble() * inner
             val outer2 = outer.toDouble() * outer
@@ -431,7 +451,8 @@ object RealSearch {
                 }
             }
             if (bestTotal < 0.0) {
-                progress(15 + (idx + 1) * 85 / picked.size, "阶段 3/3 · 枚举最佳挂机点", results.size)
+                progress(2, (idx + 1) * 100 / picked.size, results.size, coarseScanned + (idx + 1),
+                    "枚举最佳挂机点（候选 ${idx + 1}/${picked.size}）")
                 return@forEachIndexed
             }
             val fine = 8
@@ -474,8 +495,8 @@ object RealSearch {
                     bz / 16.0 - state.startChunkZ
                 ).roundToInt()
             ))
-            progress(15 + (idx + 1) * 85 / picked.size,
-                "阶段 3/3 · 枚举最佳挂机点", results.size)
+            progress(2, (idx + 1) * 100 / picked.size, results.size, coarseScanned + (idx + 1),
+                "枚举最佳挂机点（候选 ${idx + 1}/${picked.size}）")
         }
         return results.sortedByDescending { it.averageEfficiency }
             .take(state.farmTarget)

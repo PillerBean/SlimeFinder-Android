@@ -90,7 +90,8 @@ class SearchScreen(
         seedInput = context.editText("输入基岩版世界种子", state.seed, numeric = true)
         seedRow.addView(seedInput)
         val randomBtn = context.outlineButton("随机") {
-            val v = (System.currentTimeMillis() % 2_000_000_000L)
+            // 使用安全随机数：每次点击产生独立 64 位种子（避免原来按秒变化、连续点重复）
+            val v = java.security.SecureRandom().nextLong() and Long.MAX_VALUE
             seedInput.setText(v.toString())
         }
         randomBtn.layoutParams = LinearLayout.LayoutParams(

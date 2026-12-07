@@ -12,7 +12,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** 模拟搜索进度覆盖层（P1 用假进度，后续接真实原生任务）。 */
+/** 搜索进度覆盖层：三条进度条分别对应搜索的三个阶段，并显示真实速度/扫描量。 */
 class ProgressOverlay(context: Context) : FrameLayout(context) {
 
     private val handler = Handler(Looper.getMainLooper())
@@ -22,11 +22,22 @@ class ProgressOverlay(context: Context) : FrameLayout(context) {
     private var cancelled = false
     private var finished = false
     private var external = false
+    private var startNs = System.nanoTime()
 
     var onCancel: (() -> Unit)? = null
     var onDone: (() -> Unit)? = null
 
-    private val bar = LineProgress(context)
+    private val bars = arrayOf(LineProgress(context), LineProgress(context), LineProgress(context))
+    private val barLabels = arrayOf(
+        context.tv("阶段 1/3", 9.5f, C.INK2),
+        context.tv("阶段 2/3", 9.5f, C.INK2),
+        context.tv("阶段 3/3", 9.5f, C.INK2)
+    )
+    private val barPcts = arrayOf(
+        context.tv("0%", 9f, C.INK3, mono = true),
+        context.tv("0%", 9f, C.INK3, mono = true),
+        context.tv("0%", 9f, C.INK3, mono = true)
+    )
     private val pctText = context.tv("0%", 10f, C.INK, mono = true)
     private val etaText = context.tv("", 10f, C.INK2, mono = true)
     private val foundText = context.tv("0", 12f, C.INK, bold = true)
@@ -36,24 +47,17 @@ class ProgressOverlay(context: Context) : FrameLayout(context) {
 
     private val tick = object : Runnable {
         override fun run() {
-            if (cancelled) return
+            if (cancelled || external) return
             progress += 3 + (progress % 5)
             if (progress > 100) progress = 100
             stage = when {
-                progress < 25 -> "阶段 1/3 · 扫描史莱姆区块"
-                progress < 70 -> "阶段 2/3 · 逐层群系与权重"
-                else -> "阶段 3/3 · 枚举最佳挂机点"
+                progress < 25 -> "模拟阶段 1/3"
+                progress < 70 -> "模拟阶段 2/3"
+                else -> "模拟阶段 3/3"
             }
             stageText.text = stage
-            bar.setProgress(progress)
+            bars[0].setProgress(progress.coerceAtMost(100))
             pctText.text = "$progress%"
-            etaText.text = "预计剩余 ${((100 - progress) / 6).coerceAtLeast(1)} 秒"
-            found = progress / 9
-            foundText.text = found.toString()
-            val scannedK = (progress * 137).coerceAtLeast(0)
-            scannedText.text = if (scannedK >= 1000) String.format("%.1fk", scannedK / 1000f) else scannedK.toString()
-            speedText.text = if (progress <= 0) "--" else "12.4k/s"
-            if (external) return
             if (progress >= 100 && !finished) {
                 finished = true
                 handler.postDelayed({ if (!cancelled) onDone?.invoke() }, 220)
@@ -75,17 +79,28 @@ class ProgressOverlay(context: Context) : FrameLayout(context) {
         val title = context.tv("正在搜索", 15f, C.INK, bold = true)
         modal.addView(title)
         modal.addView(stageText)
-        bar.layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, context.dp(10))
-        val barWrap = LinearLayout(context)
-        barWrap.orientation = LinearLayout.VERTICAL
-        barWrap.setPadding(0, context.dp(12), 0, 0)
-        barWrap.addView(bar)
-        modal.addView(barWrap)
+
+        // 三条阶段进度条
+        bars.forEachIndexed { i, bar ->
+            val row = LinearLayout(context)
+            row.orientation = LinearLayout.VERTICAL
+            row.setPadding(0, context.dp(8), 0, 0)
+            val line = LinearLayout(context)
+            line.orientation = LinearLayout.HORIZONTAL
+            line.addView(barLabels[i], LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            line.addView(barPcts[i])
+            row.addView(line)
+            bar.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, context.dp(8)).apply {
+                topMargin = context.dp(3)
+            }
+            row.addView(bar)
+            modal.addView(row)
+        }
 
         val line = LinearLayout(context)
         line.orientation = LinearLayout.HORIZONTAL
-        line.setPadding(0, context.dp(6), 0, 0)
+        line.setPadding(0, context.dp(8), 0, 0)
         line.addView(pctText)
         val sp = View(context)
         line.addView(sp, LinearLayout.LayoutParams(0, 1, 1f))
@@ -129,21 +144,35 @@ class ProgressOverlay(context: Context) : FrameLayout(context) {
     /** 切到外部进度模式：停止内置假进度，由真实搜索线程回调 updateProgress。 */
     fun setExternal() {
         external = true
+        startNs = System.nanoTime()
         handler.removeCallbacksAndMessages(null)
+        stageText.text = "准备搜索…"
     }
 
-    /** 真实搜索进度更新（主线程调用）。 */
-    fun updateProgress(percent: Int, stageLabel: String, foundCount: Int) {
+    /** 真实搜索进度更新（主线程调用）。stage=0..2，stagePercent=当前阶段百分比。 */
+    fun updateProgress(stageIdx: Int, stagePercent: Int, foundCount: Int, scanned: Long, detail: String) {
         if (cancelled) return
-        progress = percent.coerceIn(0, 100)
-        bar.setProgress(progress)
-        pctText.text = "$progress%"
-        etaText.text = if (progress >= 100) "" else "处理中…"
-        stageText.text = stageLabel
+        val s = stageIdx.coerceIn(0, 2)
+        val sp = stagePercent.coerceIn(0, 100)
+        for (i in 0..2) {
+            val v = when {
+                i < s -> 100
+                i == s -> sp
+                else -> 0
+            }
+            bars[i].setProgress(v)
+            barPcts[i].text = "$v%"
+        }
+        stageText.text = "阶段 ${s + 1}/3 · $detail"
+        val overall = ((s * 100 + sp) / 3)
+        progress = overall
+        pctText.text = "$overall%"
+        val elapsed = (System.nanoTime() - startNs) / 1e9
+        etaText.text = "已用 " + String.format("%.1fs", elapsed)
+        val speed = if (elapsed > 0.2) scanned / elapsed else 0.0
+        scannedText.text = formatCount(scanned)
+        speedText.text = if (scanned <= 0) "--" else formatSpeed(speed)
         foundText.text = foundCount.toString()
-        val scanned = progress * 137
-        scannedText.text = if (scanned >= 1000) String.format("%.1fk", scanned / 1000f) else scanned.toString()
-        speedText.text = if (progress <= 0) "--" else "—"
     }
 
     val isCancelledFlag: Boolean get() = cancelled
@@ -153,6 +182,18 @@ class ProgressOverlay(context: Context) : FrameLayout(context) {
         cancelled = true
         handler.removeCallbacksAndMessages(null)
         animate().alpha(0f).setDuration(150).withEndAction { onEnd() }.start()
+    }
+
+    private fun formatCount(v: Long): String = when {
+        v >= 1_000_000L -> String.format("%.2fM", v / 1_000_000.0)
+        v >= 1000L -> String.format("%.1fk", v / 1000.0)
+        else -> v.toString()
+    }
+
+    private fun formatSpeed(v: Double): String = when {
+        v >= 1_000_000.0 -> String.format("%.2fM/s", v / 1_000_000.0)
+        v >= 1000.0 -> String.format("%.1fk/s", v / 1000.0)
+        else -> String.format("%.0f/s", v)
     }
 
     private fun squareCard() = android.graphics.drawable.GradientDrawable().apply {

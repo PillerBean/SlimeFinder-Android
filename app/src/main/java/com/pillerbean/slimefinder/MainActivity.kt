@@ -284,17 +284,22 @@ class MainActivity : Activity(), Host {
                 android.util.Log.i("SlimeFinder", "search start: farm=" + state.lastSearchWasFarm +
                     " seed=" + state.seed + " version=" + BEDROCK_VERSIONS[state.versionIndex] +
                     " range=" + state.farmRange + " target=" + state.farmTarget)
-                val onProgress: Progress = { p, s, f ->
-                    runOnUiThread { overlay.updateProgress(p, s, f) }
+                val t0 = System.currentTimeMillis()
+                var lastScanned = 0L
+                var lastFound = 0
+                val onProgress: Progress = { st, sp, f, scanned, detail ->
+                    lastScanned = scanned
+                    lastFound = f
+                    runOnUiThread { overlay.updateProgress(st, sp, f, scanned, detail) }
                 }
                 if (state.lastSearchWasFarm) {
                     val list = RealSearch.farmSearch(world, state, onProgress, cancelled)
                     android.util.Log.i("SlimeFinder", "farm results=" + list.size)
-                    runOnUiThread { finishSearch(overlay, list.isEmpty(), list) }
+                    runOnUiThread { finishSearch(overlay, list.isEmpty(), list, t0, lastScanned) }
                 } else {
                     val list = RealSearch.patternSearch(world, state, onProgress, cancelled)
                     android.util.Log.i("SlimeFinder", "pattern results=" + list.size)
-                    runOnUiThread { finishSearch(overlay, list.isEmpty(), list) }
+                    runOnUiThread { finishSearch(overlay, list.isEmpty(), list, t0, lastScanned) }
                 }
             } catch (t: Throwable) {
                 android.util.Log.e("SlimeFinder", "search failed", t)
@@ -308,8 +313,13 @@ class MainActivity : Activity(), Host {
         }, "real-search").start()
     }
 
-    private fun finishSearch(overlay: ProgressOverlay, empty: Boolean, list: Any) {
+    private fun finishSearch(overlay: ProgressOverlay, empty: Boolean, list: Any,
+                             startMs: Long, scanned: Long) {
         if (overlay.isCancelledFlag) return
+        val elapsed = (System.currentTimeMillis() - startMs).coerceAtLeast(1)
+        state.lastSearchMs = elapsed
+        state.lastSearchScanned = scanned
+        state.lastSearchSpeed = scanned * 1000.0 / elapsed
         if (state.lastSearchWasFarm) {
             @Suppress("UNCHECKED_CAST")
             state.farmResults = list as List<FarmCandidate>

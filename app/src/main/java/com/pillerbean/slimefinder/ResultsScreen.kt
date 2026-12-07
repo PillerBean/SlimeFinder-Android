@@ -67,6 +67,24 @@ class ResultsScreen(
         summary.addView(context.helper(
             if (isFarm) "整个农场平均效率 = 全部 26/10 层加权有效面积的平均值；挂机坐标为源码口径 X/Y/Z"
             else "窗口坐标均为区块坐标；“距起点”以搜索页起始点 (${state.startChunkX}, ${state.startChunkZ}) 为参考"))
+        if (state.lastSearchMs > 0) {
+            val sec = state.lastSearchMs / 1000.0
+            val speed = state.lastSearchSpeed
+            val speedText = when {
+                speed >= 1_000_000 -> String.format("%.2fM/s", speed / 1_000_000)
+                speed >= 1000 -> String.format("%.1fk/s", speed / 1000)
+                else -> String.format("%.0f/s", speed)
+            }
+            val scannedText = when {
+                state.lastSearchScanned >= 1_000_000 -> String.format("%.2fM", state.lastSearchScanned / 1_000_000.0)
+                state.lastSearchScanned >= 1000 -> String.format("%.1fk", state.lastSearchScanned / 1000.0)
+                else -> state.lastSearchScanned.toString()
+            }
+            summary.addView(context.tv(
+                "搜索用时 " + String.format("%.2f", sec) + " 秒 · 平均速度 " + speedText +
+                    " · 已扫描 " + scannedText,
+                9.5f, C.GREEN))
+        }
         col.addView(summary, cardLayoutParams())
 
         val animRows = ArrayList<View>()

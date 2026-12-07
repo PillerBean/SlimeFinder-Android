@@ -29,6 +29,8 @@ _env_probe/downloads/
 **/jniLibs/**/*.so
 
 # 测试临时截图/导出
+_env_probe/speed_results*.png
+_env_probe/progress3*.png
 _env_probe/gate_gen*.png
 _env_probe/gen16384_*.png
 _env_probe/native_libs/

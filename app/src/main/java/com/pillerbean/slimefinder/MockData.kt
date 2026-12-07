@@ -62,6 +62,9 @@ class AppState {
     var pattern: Array<IntArray> = defaultPattern(7, 7)
     var patternTarget: Int = 100
     var patternRange: Int = 1024
+    var lastSearchMs: Long = 0
+    var lastSearchScanned: Long = 0
+    var lastSearchSpeed: Double = 0.0
     var farmSortByDistance: Boolean = false
     var startChunkX: Int = 0
     var startChunkZ: Int = 0
