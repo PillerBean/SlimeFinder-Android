@@ -166,8 +166,8 @@ S2 = """
   <div class="card"><div class="card-title">世界种子 <span class="hint">64 位整数</span></div>
     <div class="row" style="margin-top:0"><div class="input"><span class="ph">输入基岩版世界种子</span></div><div class="btn">随机</div></div></div>
   <div class="card"><div class="row" style="margin-top:0"><div class="label">游戏版本</div>
-      <div class="input">26.60（最新）<span style="margin-left:auto;">▾</span></div></div>
-    <div class="helper">支持全部基岩版本选择（1.0 – 26.60）；越老的版本群系精度以 cubiomes-bedrock 数据为准。</div></div>
+      <div class="input">26.60-26.66（最新）<span style="margin-left:auto;">▾</span></div></div>
+    <div class="helper">支持全部基岩版本（16 个版本组，1.0–26.66）；点按打开版本列表，旧版/实验版会标注。</div></div>
   <div class="seg"><div class="item on">图案搜索</div><div class="item">单人农场</div></div>
   <div class="card"><div class="card-title">目标图案 <span class="hint">三色格</span></div>
     <div class="row" style="margin-top:0">
@@ -196,14 +196,15 @@ S3 = """
   <div class="card"><div class="card-title">世界种子 <span class="hint">64 位整数</span></div>
     <div class="row" style="margin-top:0"><div class="input mono">123456789</div><div class="btn">随机</div></div></div>
   <div class="card"><div class="row" style="margin-top:0"><div class="label">游戏版本</div>
-      <div class="input">26.60（最新）<span style="margin-left:auto;">▾</span></div></div>
-    <div class="helper">支持全部基岩版本（1.0 – 26.60），点按打开版本列表。</div></div>
+      <div class="input">26.60-26.66（最新）<span style="margin-left:auto;">▾</span></div></div>
+    <div class="helper">版本决定层数、三维群系、硫方怪与刷怪半径；点按打开版本列表。</div></div>
   <div class="seg"><div class="item">图案搜索</div><div class="item on">单人农场</div></div>
   <div class="card"><div class="card-title">模拟距离 <span class="hint">唯一可调整参数</span></div>
     <div class="chips"><div class="chip">4</div><div class="chip">6</div><div class="chip on">8</div><div class="chip">10</div><div class="chip">12</div></div>
-    <div class="helper">单位：区块。外半径 = 模拟距离 × 16 方块（当前 128 方块），内半径固定 24 方块。</div>
-    <div class="row" style="margin-top:8px"><div class="label">输出示例</div><div class="input mono">1234, ~+5, -567</div></div>
-    <div class="helper">挂机点格式：X、Z 为方块坐标，Y 写作 ~+5（相对所选平台层 +5 格）。平台层可在 y≤39 的任意层选择，按群系权重排序。</div></div>
+    <div class="helper">单位：区块。模拟距离 4 → 刷怪球壳 24~44 格；≥6 → 24~128 格，另受区块模拟 mask 限制（曼哈顿 n-1）。</div>
+    <div class="helper">农场层：Y=-64~36 共 26 层（每层 3 格空气、4 格层高）；旧版（&lt;1.18）为 Y=0~36 共 10 层。</div>
+    <div class="row" style="margin-top:8px"><div class="label">输出示例</div><div class="input mono">平均效率 1234 · 挂机点 (X, Y, Z)</div></div>
+    <div class="helper">结果不再输出单一平台高度：AFK 点由算法按多层平均效率枚举，坐标为绝对值。</div></div>
   <div class="card"><div class="card-title">搜索范围</div>
     <div class="chips"><div class="chip">256</div><div class="chip on">1024</div><div class="chip">2048</div><div class="chip">自定义</div></div></div>
 </div>
@@ -267,18 +268,19 @@ S5 = """
 # ---------- 6. 结果列表 ----------
 items = "".join(f"""
 <div class="item"><div class="idx">{i}</div>
-  <div class="main"><div class="l1">权重 98.6 · 覆盖 72% · 候选 ({13+i*7}, {9+i*3})</div>
-    <div class="l2">挂机点 {200+i*112}, ~+5, {-50-i*37} · 平台 y≤39 任意层 · 距中心 12.3 方块</div></div>
-  <div class="go">地图</div></div>""" for i in range(1, 7))
+  <div class="main"><div class="l1">平均效率 {1234-i*17} · 有效层 {22-i}/26 · 硫黄层 2</div>
+    <div class="l2">挂机点 ({200+i*112}, {-21-i*4}, {-50-i*37}) · 农场中心 ({13+i*7}, {9+i*3}) · 模拟距离 8</div></div>
+  <div class="go">地图</div></div>""" for i in range(1, 6))
 S6 = f"""
 <div class="appbar"><div><span class="title">搜索结果</span><span class="sub">单人农场</span></div>
   <div class="actions"></div></div>
 <div class="content scroll">
   <div class="card" style="padding:8px 12px;"><div style="display:flex;align-items:center;justify-content:space-between;">
-    <div style="font-size:11px;">共 <b>10</b> 个候选 · 按权重排序</div>
-    <div class="chips"><div class="chip on" style="height:24px">按权重</div><div class="chip" style="height:24px">按距离</div></div></div>
-    <div class="helper">权重 = 覆盖范围内史莱姆区块的群系生成权重之和（河流等群系为 0）；仅查看，不支持导出。</div></div>
+    <div style="font-size:11px;">共 <b>10</b> 个候选 · 按平均效率排序</div>
+    <div class="chips"><div class="chip on" style="height:24px">按效率</div><div class="chip" style="height:24px">按距离</div></div></div>
+    <div class="helper">权重 = 平均效率（26/10 层加权有效面积的平均值）；版本与模拟距离影响层数、群系与激活范围。</div></div>
   <div class="list">{items}</div>
+  <div class="card" style="padding:8px 12px;"><div class="helper" style="margin-top:0">老版本提示：1.11.1–1.11.2、1.12–1.16.0 存在史莱姆不刷/异常问题；26.20 为实验版（无硫方怪）。</div></div>
 </div>
 <div class="footer"><div class="btn primary">在地图上查看</div></div>
 """
@@ -291,7 +293,7 @@ slimes = "".join(
                  (166, 220), (202, 238), (58, 256), (94, 274), (130, 292),
                  (238, 310), (274, 328), (166, 346), (202, 364), (58, 382)])
 S7 = f"""
-<div class="appbar"><div><span class="title">地图</span><span class="sub">种子 123456789 · 26.60</span></div>
+<div class="appbar"><div><span class="title">地图</span><span class="sub">种子 123456789 · 26.60-26.66</span></div>
   <div class="actions"><div class="iconbtn">?</div></div></div>
 <div class="map">
   <div class="mapcanvas">
@@ -326,8 +328,8 @@ S7 = f"""
   <div class="floatcard" style="bottom:8px;">
     <div style="display:flex;align-items:center;gap:8px;">
       <div style="width:24px;height:24px;background:#1F4A32;color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex:0 0 24px;">1</div>
-      <div style="flex:1 1 auto;"><div style="font-size:11.5px;font-weight:700;">农场候选 #1 · 权重 98.6 · 覆盖 72%</div>
-        <div style="font-size:9.5px;color:#5F6F64;">挂机点 1234, ~+5, -567 · 平台 y≤39 任意层 · 中心区块 (13, 9)</div></div>
+      <div style="flex:1 1 auto;"><div style="font-size:11.5px;font-weight:700;">候选 #1 · 平均效率 1234 · 有效层 22/26 · 硫黄层 2</div>
+        <div style="font-size:9.5px;color:#5F6F64;">挂机点 (1234, -21, -567) · 农场层 Y=-64~36（26 层）· 模拟距离 8</div></div>
       </div>
     <div class="legend" style="margin-top:8px;">
       <span><i style="background:#8FB27A"></i>群系</span>
@@ -352,10 +354,32 @@ S8 = """
     <div class="row"><div class="label" style="width:70px;flex-basis:70px">来源</div><div style="font-size:11px;">SlimeFinder (PillerBean)</div></div>
     <div class="row"><div class="label" style="width:70px;flex-basis:70px">许可证</div><div style="font-size:11px;">PolyForm Noncommercial 1.0.0</div></div>
     <div class="row"><div class="label" style="width:70px;flex-basis:70px">仓库</div><div style="font-size:11px;color:#2F6B45;">github.com/PillerBean/SlimeFinder-Android</div></div>
-    <div class="row"><div class="label" style="width:70px;flex-basis:70px">版本支持</div><div style="font-size:11px;">基岩版 1.0 – 26.60</div></div></div>
+    <div class="row"><div class="label" style="width:70px;flex-basis:70px">版本支持</div><div style="font-size:11px;">基岩版 16 个版本组（1.0–26.66）</div></div>
+    <div class="row"><div class="label" style="width:70px;flex-basis:70px">机制基线</div><div style="font-size:11px;">v3.16 多层农场（26/10 层）</div></div></div>
   <div class="card"><div class="card-title">维护</div>
     <div class="row" style="margin-top:0"><div class="btn" style="flex:1 1 0">清除补算数据</div></div></div>
   <div style="font-size:9px;color:#8A9A8F;text-align:center;padding:6px 0 10px;">源码公开 · 非商业使用 · 无导出功能 · 群系数据 cubiomes-bedrock (MIT)</div>
+</div>
+"""
+
+
+# ---------- 9. 版本列表 ----------
+S9 = """
+<div class="appbar"><div><span class="title">选择基岩版本</span></div>
+  <div class="actions"><div class="btn" style="height:28px">取消</div></div></div>
+<div class="content scroll">
+  <div class="helper" style="margin-top:0">版本决定刷怪机制 profile：世界最低 Y/层数、三维群系、硫方怪竞争、刷怪半径与旧版 bug 警示；史莱姆区块判定与版本无关。</div>
+  <div class="list">
+    <div class="item"><div class="main"><div class="l1">26.60-26.66</div><div class="l2">26.30+ 硫方怪；1.18+ 26 层</div></div><div class="go">✓</div></div>
+    <div class="item"><div class="main"><div class="l1">26.40-26.50</div><div class="l2">26.30+ 硫方怪；1.18+ 26 层</div></div><div class="go">选择</div></div>
+    <div class="item"><div class="main"><div class="l1">26.30</div><div class="l2">首个正式版硫方怪竞争</div></div><div class="go">选择</div></div>
+    <div class="item"><div class="main"><div class="l1">26.20</div><div class="l2">实验版：无硫方怪</div></div><div class="go">选择</div></div>
+    <div class="item"><div class="main"><div class="l1">1.21.60-26.10</div><div class="l2">1.18+ 26 层、三维群系</div></div><div class="go">选择</div></div>
+    <div class="item"><div class="main"><div class="l1">1.21.50 / 1.20-1.21 / 1.19 / 1.18</div><div class="l2">1.18+ 26 层、三维群系</div></div><div class="go">选择</div></div>
+    <div class="item"><div class="main"><div class="l1">1.16-1.17.30 / 1.14</div><div class="l2">旧版：10 层、无三维群系；含 bug 窗口风险</div></div><div class="go">选择</div></div>
+    <div class="item"><div class="main"><div class="l1">1.7-1.13 / 1.4-1.6 / 1.2 / 1.1 / 1.0</div><div class="l2">旧版：10 层；1.11.x/1.12–1.16.0 史莱姆可能不刷</div></div><div class="go">选择</div></div>
+  </div>
+  <div class="card" style="padding:8px 12px;"><div class="helper" style="margin-top:0">旧版群系精度以 cubiomes-bedrock 数据为准（未交叉验证）；旧世界/混合区块另有风险提示。</div></div>
 </div>
 """
 
@@ -368,6 +392,7 @@ SCREENS = [
     ("06_results", S6, "s"),
     ("07_map", S7, "m"),
     ("08_settings", S8, "g"),
+    ("09_version_list", S9, None),
 ]
 
 
