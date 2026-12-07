@@ -53,7 +53,7 @@ class SettingsScreen(
         // 关于
         val about = context.card()
         about.addView(context.tv("关于", 13f, C.INK, bold = true))
-        about.addView(infoRow("版本", "0.3.1（内置缓存 ±1,024 预览）"))
+        about.addView(infoRow("版本", "0.4.0（内置缓存 ±1,024 测试版）"))
         about.addView(infoRow("来源", "SlimeFinder (PillerBean)"))
         about.addView(infoRow("许可证", "PolyForm Noncommercial 1.0.0"))
         about.addView(infoRow("版本支持", "15 个正式版版本号（1.0–26.66）"))
