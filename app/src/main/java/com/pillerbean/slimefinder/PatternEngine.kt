@@ -193,7 +193,7 @@ object PatternEngine {
             val maxTop = min(radius, worldMaxCz) - rot.anchorR
             if (minLeft > maxLeft || minTop > maxTop) return@forEachIndexed
             val topCount = maxTop - minTop + 1
-            val chunks = max(1, min(threads, (topCount + 1023) / 1024))
+            val chunks = max(1, min(threads, topCount))
             for (i in 0 until chunks) {
                 val a = minTop + (topCount.toLong() * i / chunks).toInt()
                 val b = minTop + (topCount.toLong() * (i + 1) / chunks).toInt() - 1
