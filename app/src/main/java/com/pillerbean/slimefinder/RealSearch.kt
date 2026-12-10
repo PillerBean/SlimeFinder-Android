@@ -30,60 +30,24 @@ object RealSearch {
         val base = state.pattern
         val rows = state.patternRows
         val cols = state.patternCols
-        val rotations = if (state.directionLocked) listOf(base) else rotationsOf(base, rows, cols)
         val radius = state.patternRange.coerceIn(16, 65536)
-        val matches = ArrayList<PatternWindow>()
-        var doneCells = 0L
-        var totalScanned = 0L
-        rotations.forEachIndexed { rot, pat ->
-            val pr = pat.size
-            val pc = pat[0].size
-            var anchorR = 0
-            var anchorC = 0
-            var foundAnchor = false
-            for (r in 0 until pr) for (c in 0 until pc) {
-                if (!foundAnchor && pat[r][c] == 2) { anchorR = r; anchorC = c; foundAnchor = true }
-            }
-            if (!foundAnchor) return@forEachIndexed
-            val minCx = max(-radius, world.minCx) - anchorC
-            val maxCx = min(radius, world.maxCx) - anchorC
-            val minCz = max(-radius, world.minCz) - anchorR
-            val maxCz = min(radius, world.maxCz) - anchorR
-            if (minCx > maxCx || minCz > maxCz) return@forEachIndexed
-            val rotSpan = max(1L, (maxCx - minCx + 1).toLong() * (maxCz - minCz + 1))
-            doneCells = 0L
-            for (cz in minCz..maxCz) {
-                if (cancelled()) return finishPattern(matches, state, world, progress, totalScanned)
-                for (cx in minCx..maxCx) {
-                    doneCells++
-                    totalScanned++
-                    if (!world.isSlime(cx + anchorC, cz + anchorR)) continue
-                    if (matchAt(world, pat, cx, cz)) {
-                        matches.add(PatternWindow(
-                            rank = 0,
-                            minChunkX = cx,
-                            maxChunkX = cx + pc - 1,
-                            minChunkZ = cz,
-                            maxChunkZ = cz + pr - 1,
-                            centerBlockX = (cx + pc / 2) * 16 + 8,
-                            centerBlockZ = (cz + pr / 2) * 16 + 8,
-                            distance = hypot(
-                                (cx + pc / 2).toDouble() - state.startChunkX,
-                                (cz + pr / 2).toDouble() - state.startChunkZ
-                            ).roundToInt(),
-                            coveragePercent = 100
-                        ))
-                    }
-                }
-                if ((cz and 63) == 0) {
-                    val local = (doneCells * 100 / rotSpan).toInt().coerceIn(0, 100)
-                    val pct = ((rot * 100 + local) / rotations.size).coerceIn(0, 99)
-                    progress(0, pct, matches.size, totalScanned, "比对图案 / 旋转变体 $rot")
-                }
-            }
+        // 有界 Top-N：保留按距离最近的 K 个；若河流过滤后不足目标则回退全量扫描（质量不变）。
+        val limit = max(4096, state.patternTarget * 64)
+        fun run(searchLimit: Int): PatternEngine.Result = PatternEngine.search(
+            world, base, rows, cols, state.directionLocked, radius,
+            world.minCx, world.maxCx, world.minCz, world.maxCz,
+            state.startChunkX, state.startChunkZ, searchLimit, cancelled
+        ) { pct, found, scanned, detail ->
+            progress(0, pct, found, scanned, detail)
         }
-        progress(0, 100, matches.size, totalScanned, "比对图案")
-        return finishPattern(matches, state, world, progress, totalScanned)
+        val first = run(limit)
+        val filtered = finishPattern(first.hits, state, world, progress, first.scanned)
+        if (first.truncated && filtered.size < state.patternTarget) {
+            android.util.Log.i("SlimeFinder", "pattern truncated top-N insufficient after filter, full rescan")
+            val full = run(0)
+            return finishPattern(full.hits, state, world, progress, full.scanned)
+        }
+        return filtered
     }
 
     /** 桌面 BedrockRiverFilter 同口径：窗口中心 (x,z) 在 Y=38 处 river / 权重 0 群系剔除，frozen_river 保留。 */
@@ -132,27 +96,6 @@ object RealSearch {
             .mapIndexed { i, p -> p.copy(rank = i + 1) }
         progress(2, 100, out.size, scanned, "排序并输出结果")
         return out
-    }
-
-    private fun matchAt(world: SlimeWorld, pat: Array<IntArray>, left: Int, top: Int): Boolean {
-        for (r in pat.indices) {
-            val row = pat[r]
-            for (c in row.indices) {
-                when (row[c]) {
-                    2 -> if (!world.isSlime(left + c, top + r)) return false
-                    1 -> if (world.isSlime(left + c, top + r)) return false
-                    else -> {}
-                }
-            }
-        }
-        return true
-    }
-
-    private fun rotationsOf(base: Array<IntArray>, rows: Int, cols: Int): List<Array<IntArray>> {
-        val r90 = Array(cols) { r -> IntArray(rows) { c -> base[rows - 1 - c][r] } }
-        val r180 = Array(rows) { r -> IntArray(cols) { c -> base[rows - 1 - r][cols - 1 - c] } }
-        val r270 = Array(cols) { r -> IntArray(rows) { c -> base[c][cols - 1 - r] } }
-        return listOf(base, r90, r180, r270)
     }
 
     // ---------------- 单人农场（v3.16 多层模型，对齐桌面 BedrockFarm） ----------------

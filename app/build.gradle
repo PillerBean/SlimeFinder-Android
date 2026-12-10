@@ -54,7 +54,27 @@ android {
         noCompress += 'pack'
     }
 
+    configurations {
+        hostTest
+    }
+    dependencies {
+        testImplementation 'junit:junit:4.13.2'
+        hostTest 'junit:junit:4.13.2'
+        hostTest 'org.jetbrains.kotlin:kotlin-stdlib:2.2.10'
+    }
+
     packagingOptions {
         resources.excludes += ['META-INF/*']
     }
+}
+tasks.register('patternEngineHostTest', JavaExec) {
+    group = 'verification'
+    description = 'Host JVM pattern engine parity tests (JUnit, no emulator)'
+    dependsOn 'compileDebugKotlin', 'compileDebugUnitTestKotlin'
+    classpath = files(
+        layout.buildDirectory.dir('intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes'),
+        layout.buildDirectory.dir('intermediates/built_in_kotlinc/debugUnitTest/compileDebugUnitTestKotlin/classes')
+    ) + configurations.hostTest
+    mainClass.set('org.junit.runner.JUnitCore')
+    args 'com.pillerbean.slimefinder.PatternEngineTest'
 }

@@ -31,7 +31,7 @@ class SlimeWorld private constructor(
     private val tileRawBytes: Int,
     private val offsets: LongArray,
     private val compSizes: IntArray
-) : Closeable {
+) : Closeable, SlimeRowSource {
 
     companion object {
         private const val PACK_ASSET = "slimecache.pack"
@@ -247,6 +247,38 @@ class SlimeWorld private constructor(
 
     private fun readAt(offset: Long, dst: ByteArray) {
         readFully(fd, offset, dst, 0, dst.size)
+    }
+
+    /** 读取一行区块位图并按 64 位字打包（bit i = cx0+i），供图案字级并行匹配使用。 */
+    override fun fillRowWords(cz: Int, cx0: Int, count: Int, out: LongArray) {
+        java.util.Arrays.fill(out, 0L)
+        if (count <= 0 || out.isEmpty()) return
+        if (cz < minCz || cz > maxCz) return
+        val row = (cz - minCz) % tileSize
+        val tzi = (cz - minCz) / tileSize
+        var i = 0
+        while (i < count) {
+            val cx = cx0 + i
+            if (cx < minCx || cx > maxCx) {
+                i++
+                continue
+            }
+            val txi = (cx - minCx) / tileSize
+            val tile = tile(tzi * tilesX + txi)
+            val col0 = (cx - minCx) % tileSize
+            val n = minOf(count - i, tileSize - col0)
+            if (tile != null) {
+                val rowBase = row * (tileSize / 8)
+                for (k in 0 until n) {
+                    val col = col0 + k
+                    if (((tile[rowBase + (col shr 3)].toInt() ushr (col and 7)) and 1) == 1) {
+                        val rel = i + k
+                        out[rel ushr 6] = out[rel ushr 6] or (1L shl (rel and 63))
+                    }
+                }
+            }
+            i += n
+        }
     }
 
     /**
