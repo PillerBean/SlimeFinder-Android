@@ -69,12 +69,12 @@ android {
 }
 tasks.register('patternEngineHostTest', JavaExec) {
     group = 'verification'
-    description = 'Host JVM pattern engine parity tests (JUnit, no emulator)'
+    description = 'Host JVM unit tests: pattern parity + Bedrock checker mechanics (JUnit, no emulator)'
     dependsOn 'compileDebugKotlin', 'compileDebugUnitTestKotlin'
     classpath = files(
         layout.buildDirectory.dir('intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes'),
         layout.buildDirectory.dir('intermediates/built_in_kotlinc/debugUnitTest/compileDebugUnitTestKotlin/classes')
     ) + configurations.hostTest
     mainClass.set('org.junit.runner.JUnitCore')
-    args 'com.pillerbean.slimefinder.PatternEngineTest'
+    args 'com.pillerbean.slimefinder.PatternEngineTest', 'com.pillerbean.slimefinder.BedrockMechanicsTest'
 }

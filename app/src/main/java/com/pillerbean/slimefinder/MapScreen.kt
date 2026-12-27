@@ -582,13 +582,19 @@ class MapScreen(
         if (farm) {
             val c = state.farmResults.getOrNull(idx) ?: return
             bottomCard.addView(context.tv(
-                "农场平均效率 ${c.averageEfficiency} · 有效层 ${c.validLayers}/${c.layersTotal} · 硫黄层 ${c.sulfurLayers}",
+                "农场平均效率 ${c.averageEfficiency} · 有效层 ${c.validLayers}/${c.layersTotal}（${BedrockMechanics.architectureName(state.versionIndex)}）· 硫黄层 ${c.sulfurLayers}",
                 11.5f, C.INK, bold = true).apply { setPadding(0, context.dp(2), 0, 0) })
             bottomCard.addView(context.tv(
                 "建议挂机坐标 ${c.afkX} / ${c.afkY} / ${c.afkZ} · 农场中心区块 (${c.farmCenterChunkX}, ${c.farmCenterChunkZ}) · 距起点 ${c.distance} 区块 · 模拟距离 ${state.simDistance}",
                 9.5f, C.INK2))
             bottomCard.addView(context.tv(
                 "激活范围 24~${if (state.simDistance <= 4) 44 else 128} 格（受区块模拟 mask 限制）",
+                9f, C.INK2).apply { setPadding(0, context.dp(3), 0, 0) })
+            bottomCard.addView(context.tv(
+                if (BedrockMechanics.isModern(state.versionIndex))
+                    "棋盘多层式：平台 Y=-64~-4 共 16 层，门 Y=-63~-3，世界 (x+z) 偶数为门"
+                else
+                    "旧版多层式：平台 Y=0~36 共 10 层，门 Y=1~37",
                 9f, C.INK2).apply { setPadding(0, context.dp(3), 0, 0) })
         } else {
             val p = state.patternResults.getOrNull(idx) ?: return

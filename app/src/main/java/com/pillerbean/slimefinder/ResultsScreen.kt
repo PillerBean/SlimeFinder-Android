@@ -65,7 +65,7 @@ class ResultsScreen(
         }
         summary.addView(sumRow)
         summary.addView(context.helper(
-            if (isFarm) "整个农场平均效率 = 全部 26/10 层加权有效面积的平均值；挂机坐标为源码口径 X/Y/Z"
+            if (isFarm) "整个农场平均效率 = ${BedrockMechanics.architectureName(state.versionIndex)}（${BedrockMechanics.layersTotal(state.versionIndex)} 层）加权有效面积的平均值；挂机坐标为源码口径 X/Y/Z"
             else "窗口坐标均为区块坐标；“距起点”以搜索页起始点 (${state.startChunkX}, ${state.startChunkZ}) 为参考"))
         if (state.lastSearchMs > 0) {
             val sec = state.lastSearchMs / 1000.0

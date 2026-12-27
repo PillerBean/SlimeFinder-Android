@@ -338,7 +338,7 @@ class SearchScreen(
         val sulfur = i <= BEDROCK_VERSIONS.indexOf("26.30")
         val old = i >= BEDROCK_VERSIONS.indexOf("1.16-1.17.30")
         val sb = StringBuilder()
-        sb.append(if (modern) "机制：26 层（Y -64~36）· 三维群系" else "机制：10 层（Y 0~36）· 2D 群系（仍按群系过滤）")
+        sb.append(if (modern) "机制：棋盘多层式 16 层（平台 Y -64~-4，门 Y -63~-3）· 三维群系" else "机制：旧版多层式 10 层（Y 0~36）· 2D 群系（仍按群系过滤）")
         if (sulfur) sb.append(" · 硫方怪竞争 P=0.4")
         if (old) sb.append("\n注意：$label 属于旧版本，1.11.1–1.11.2、1.12–1.16.0 存在史莱姆不刷/异常问题；实际表现以对应版本为准。")
         versionNote.text = sb.toString()
@@ -449,10 +449,10 @@ class SearchScreen(
         val note = card.findViewWithTag<TextView>("farmNote") ?: return
         val outer = if (simDistance <= 4) 44 else 128
         note.text = "模拟距离 $simDistance 区块：刷怪球壳 [24, $outer] 格（另受区块模拟 mask 限制）；" +
-            if (state.versionIndex <= BEDROCK_VERSIONS.indexOf("1.18"))
-                "农场层 Y=-64~36 共 26 层（每层 3 格空气、4 格层高）"
+            if (BedrockMechanics.isModern(state.versionIndex))
+                "棋盘多层式：平台层 Y=-64~-4 共 16 层（4 格层高/3 格空气）；门在平台上方 1 格（Y=-63~-3），按世界 (x+z) 偶数铺单格门，奇数格为刷怪面；最高门 Y=-3（≤Y0）"
             else
-                "农场层 Y=0~36 共 10 层（每层 3 格空气、4 格层高）"
+                "旧版多层式：农场层 Y=0~36 共 10 层（每层 3 格空气、4 格层高）"
     }
 
     private fun rebuildModeParams(animate: Boolean = false) {

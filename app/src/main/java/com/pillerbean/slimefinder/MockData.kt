@@ -105,9 +105,8 @@ object Mock {
     }
 
     private fun totalLayers(versionIndex: Int): Int {
-        // 1.18 及更新：26 层；旧版：10 层
-        val idx = BEDROCK_VERSIONS.indexOf("1.18")
-        return if (versionIndex <= idx) 26 else 10
+        // 1.18 及更新：棋盘多层式 16 层；旧版：10 层
+        return BedrockMechanics.layersTotal(versionIndex)
     }
 
     private fun isModern(versionIndex: Int): Boolean =
@@ -135,7 +134,7 @@ object Mock {
             val active = valid - (abs(hash2(seed, i + 19, 23)) % 3).toInt()
             val sulfur = if (isModern(state.versionIndex) && state.versionIndex == 0)
                 (abs(hash2(seed, i + 29, 31)) % 5).toInt() else 0
-            val afkY = if (isModern(state.versionIndex)) -64 + (abs(hash2(seed, i + 3, 4)) % 100).toInt()
+            val afkY = if (isModern(state.versionIndex)) -63 + (abs(hash2(seed, i + 3, 4)) % 61).toInt()
             else 0 + (abs(hash2(seed, i + 3, 4)) % 40).toInt()
             list.add(
                 FarmCandidate(

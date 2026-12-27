@@ -85,7 +85,7 @@ class SettingsScreen(
         about.addView(infoRow("来源", "SlimeFinder (PillerBean) ↗", REPO_URL))
         about.addView(infoRow("许可证", "PolyForm Noncommercial 1.0.0 ↗", LICENSE_URL))
         about.addView(infoRow("版本支持", "15 个正式版版本号（1.0–26.66）", RELEASES_URL))
-        about.addView(infoRow("机制基线", "v3.16 多层农场（26/10 层）", REPO_URL + "/blob/main/docs/dev/P2_真实数据接入.md"))
+        about.addView(infoRow("机制基线", "v3.18.3 棋盘多层式（16/10 层）", REPO_URL + "/blob/main/docs/dev/P2_真实数据接入.md"))
         about.addView(infoRow("仓库", "github.com/PillerBean/SlimeFinder-Android ↗", REPO_URL))
         about.addView(infoRow("Releases", "GitHub 发布页 ↗", RELEASES_URL))
         col.addView(about, cardLayoutParams())

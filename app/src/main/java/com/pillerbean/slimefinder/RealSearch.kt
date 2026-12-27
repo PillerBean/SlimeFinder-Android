@@ -9,7 +9,7 @@ import kotlin.math.roundToInt
 
 typealias Progress = (stage: Int, stagePercent: Int, found: Int, scanned: Long, detail: String) -> Unit
 
-/** 真实数据搜索：图案搜索 + 单人农场（v3.16 多层模型，口径对齐桌面 BedrockFarm）。 */
+/** 真实数据搜索：图案搜索 + 单人农场（v3.18.3 棋盘多层式 16/10 层模型，口径对齐桌面 BedrockFarm）。 */
 object RealSearch {
 
     private data class RingChunk(val cx: Int, val cz: Int, val area: Double)
@@ -98,13 +98,13 @@ object RealSearch {
         return out
     }
 
-    // ---------------- 单人农场（v3.16 多层模型，对齐桌面 BedrockFarm） ----------------
+    // ---------------- 单人农场（v3.18.3 棋盘多层式 16/10 层模型，对齐桌面 BedrockFarm） ----------------
 
-    /** 版本机制 profile：1.18+ 负 Y/26 层，26.30+ 硫方怪竞争。 */
+    /** 版本机制 profile：1.18+ 棋盘多层式 16 层（平台 -64..-4，门 -63..-3），1.18 前旧版 10 层；26.30+ 硫方怪竞争。 */
     fun versionInfo(versionIndex: Int): Triple<Boolean, Boolean, Int> {
-        val modern = versionIndex <= BEDROCK_VERSIONS.indexOf("1.18")
-        val sulfur = versionIndex <= BEDROCK_VERSIONS.indexOf("26.30")
-        val layers = if (modern) 26 else 10
+        val modern = BedrockMechanics.isModern(versionIndex)
+        val sulfur = BedrockMechanics.hasSulfur(versionIndex)
+        val layers = BedrockMechanics.layersTotal(versionIndex)
         return Triple(modern, sulfur, layers)
     }
 
@@ -113,7 +113,7 @@ object RealSearch {
         val seed = state.seed.toLongOrNull() ?: 0L
         val versionLabel = BEDROCK_VERSIONS[state.versionIndex]
         val (modern, hasSulfur, layersN) = versionInfo(state.versionIndex)
-        val worldMin = if (modern) -64 else 0
+        val worldMin = BedrockMechanics.worldMinY(state.versionIndex)
         val inner = 24
         val outer = if (state.simDistance <= 4) 44 else 128
         val cacheRadius = world.radiusChunks
@@ -152,7 +152,7 @@ object RealSearch {
                 if (refined.isNotEmpty()) {
                     android.util.Log.i("SlimeFinder", "prescan refined=${refined.size}")
                     // 桌面 Bedrock 路径：k3 上界复核只对「最终目标=2D 覆盖」有意义；
-                    // Bedrock 最终目标是 26/10 层平均效率，与 2D 覆盖不完全同序，
+                    // Bedrock 最终目标是 16/10 层平均效率，与 2D 覆盖不完全同序，
                     // 因此与桌面源一致：Bedrock 不做 k3 淘汰，直接精修全部预筛种子。
                     val use = refined
                     progress(1, 95, 0, coarseScanned + seeds.size, "预筛种子精修完成")
@@ -228,7 +228,7 @@ object RealSearch {
         }
 
         // 2) 固定农场 footprint：逐区块 8×8 采样求环带内面积（与桌面 BedrockFarm 一致）
-        // 3) 逐层群系/硫方怪 + 桌面同款 AFK 点粗细搜索（±64/step16 粗搜，再 ±8/±24 精修）
+        // 3) 逐层群系/硫方怪 + 桌面同款 AFK 点粗细搜索（±64/step16 粗搜，再 ±8/±24 精修；1.18+ 棋盘多层式 16 层）
         //    候选之间彼此独立：并行分析（native 群系查询内部有锁，采样串行、AFK 评估并行），
         //    不改变任何候选的评估逻辑/结果，只缩短总耗时。
         val results = java.util.Collections.synchronizedList(ArrayList<FarmCandidate>(picked.size))
@@ -284,7 +284,7 @@ object RealSearch {
         val sulfurLayers: Int
     )
 
-    /** 单个候选的完整评估：1 格中心 + 26/10 层群系权重 + 桌面同款 AFK 粗细搜索。 */
+    /** 单个候选的完整评估：1 格中心 + 16/10 层（平台 -64..-4 / 0..36）群系权重 + 桌面同款 AFK 粗细搜索。 */
     private fun analyzeFarmCandidate(
         world: SlimeWorld, candX: Int, candZ: Int, pickedFromPrescan: Boolean,
         inner: Int, outer: Int, layersN: Int, worldMin: Int, hasSulfur: Boolean,
